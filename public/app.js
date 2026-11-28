@@ -61,23 +61,23 @@ return z;
 async function history(s,from,to){let key=s+"|"+from+"|"+to;if(state.cache[key])return state.cache[key];let x=await api({type:"history",symbol:s,from,to});state.cache[key]=x.rows;return x.rows}
 async function enrichNews(rows){
  const targets=rows.filter(x=>x.cat==="CONFIRMED");
- for(let i=0;i<targets.length;i+=20){
-  const batch=targets.slice(i,i+20);
-  try{
-   const response=await fetch("/api/news?"+new URLSearchParams({symbols:batch.map(x=>x.symbol).join(",")}));
-   if(!response.ok)throw Error("News service HTTP "+response.status);
-   const payload=await response.json();
-   for(const x of batch){
-    const n=payload.results?.[x.symbol]||{sentiment:"UNAVAILABLE",articles:[]};
-    x.newsSentiment=n.sentiment;x.newsArticles=n.articles||[];x.newsReasons=n.reasons||[];x.newsCheckedAt=n.checkedAt||payload.generatedAt;
-    if(x.direction==="LONG"&&n.sentiment==="POSITIVE")x.newsDecision="ALIGNED";
-    else if(x.direction==="SHORT"&&n.sentiment==="NEGATIVE")x.newsDecision="ALIGNED";
-    else if(n.sentiment==="POSITIVE"||n.sentiment==="NEGATIVE")x.newsDecision="CONFLICT";
-    else if(n.sentiment==="MIXED")x.newsDecision="MIXED";
-    else if(n.sentiment==="UNAVAILABLE")x.newsDecision="UNAVAILABLE";
-    else x.newsDecision="NO NEWS";
-   }
-  }catch(e){for(const x of batch){x.newsSentiment="UNAVAILABLE";x.newsDecision="UNAVAILABLE";x.newsArticles=[];x.newsReasons=[e.message]}}
+ for(let i=0;i<targets.length;i+=10){
+  const batch=targets.slice(i,i+10);
+  await Promise.all(batch.map(async x=>{
+   try{
+    const raw=await fetch("/api/news?"+new URLSearchParams({symbol:x.symbol}));
+    if(!raw.ok)throw Error("News feed HTTP "+raw.status);
+    const feed=await raw.json(),n=feed.results?.[x.symbol]||{articles:[]};
+    x.newsArticles=n.articles||[];x.newsCheckedAt=n.checkedAt||feed.generatedAt;
+    const ai=await fetch("/api/ai-news?"+new URLSearchParams({symbol:x.symbol,direction:x.direction,articles:JSON.stringify(x.newsArticles)}));
+    const assessment=await ai.json();
+    if(!ai.ok)throw Error(assessment.error||"AI news analysis failed");
+    x.aiNews=assessment;x.newsSentiment=assessment.sentiment;x.newsReasons=[assessment.rationale||assessment.summary||""];
+    const aligned=(x.direction==="LONG"&&assessment.sentiment==="POSITIVE")||(x.direction==="SHORT"&&assessment.sentiment==="NEGATIVE");
+    const quality=["HIGH","MEDIUM"].includes(assessment.relevance)&&["CONFIRMED","LIKELY"].includes(assessment.company_match)&&["MATERIAL","MODERATE"].includes(assessment.impact)&&assessment.confidence>=70;
+    x.newsDecision=aligned&&quality?"ALIGNED":assessment.sentiment==="MIXED"?"MIXED":assessment.sentiment==="POSITIVE"||assessment.sentiment==="NEGATIVE"?"CONFLICT":"UNCONFIRMED";
+   }catch(e){x.newsSentiment="UNAVAILABLE";x.newsDecision="UNAVAILABLE";x.newsArticles=x.newsArticles||[];x.newsReasons=[e.message]}
+  }));
  }
 }
 function table(rows){if(!rows.length)return '<div class="empty">No qualifying signals. The scanner does not force trades.</div>';return `<table><thead><tr><th>Symbol</th><th>Direction</th><th>Signal</th><th>Score</th><th>LTP</th><th>Breakout level</th><th>Distance</th><th>Volume</th><th>RSI</th><th>ADX</th><th>RS vs NIFTYBEES</th><th>Entry</th><th>Stop</th><th>Target</th><th>News confirmation</th><th>News headline / source</th><th>Date</th></tr></thead><tbody>${rows.map(x=>`<tr><td class="sym">${x.symbol}</td><td>${x.direction}</td><td><span class="tag ${x.cat.toLowerCase()}">${x.cat}</span></td><td>${x.score}</td><td>${f(x.ltp)}</td><td>${f(x.level)}</td><td>${pc(x.dist)}</td><td>${f(x.vr)}×</td><td>${f(x.r,1)}</td><td>${f(x.adx,1)}</td><td>${x.rs20===null?"N/A":pc(x.rs20)}</td><td>${f(x.entry)}</td><td>${f(x.stop)}</td><td>${f(x.target)}</td><td><span class="tag ${(x.newsDecision||"unchecked").toLowerCase()}">${x.cat==="CONFIRMED"?(x.newsDecision||"PENDING"):"WATCHLIST"}</span></td><td>${x.newsArticles?.[0]?('<a class="news-link" href="'+esc(x.newsArticles[0].link)+'" target="_blank" rel="noopener noreferrer">'+esc(x.newsArticles[0].title)+'</a><small class="news-meta">'+esc(x.newsArticles[0].source||"Google News")+' · '+esc((x.newsArticles[0].publishedAt||"").slice(0,10))+'</small>'):(x.cat==="CONFIRMED"?"No matching recent headline":"Not checked")}</td><td>${x.date}</td></tr>`).join("")}</tbody></table>`}
