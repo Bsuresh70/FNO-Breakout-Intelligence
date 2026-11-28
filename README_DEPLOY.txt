@@ -1,4 +1,4 @@
-# F&O Breakout Intelligence V1.1
+# F&O Breakout Intelligence V1.2
 ## Browser-only deployment
 1. Create a GitHub repository using Chrome.
 2. Upload all extracted files and folders, preserving `public/`, `netlify/functions/`, and `netlify.toml`.
@@ -37,3 +37,13 @@ Google Sheets is deliberately not connected until you share the destination shee
 - Both bullish LONG and bearish SHORT signals
 - Holding period 1–20 sessions (default 20)
 - 1% risk per trade (user adjustable)
+
+
+## V1.2 research changes
+- Confirmed breakouts require a 0.10 ATR close-through buffer, stronger direction-specific RSI, candle close-location confirmation and limited extension from EMA20.
+- Stops combine recent swing structure and ATR with a minimum risk-distance floor; targets are recalculated at the simulated next-session entry for 2R.
+- Backtest exits are capped at the requested end date, preventing prices after the test window from affecting exits.
+- Training trades are sorted chronologically before parameter scoring.
+- Profit factor is calculated from simulated currency P&L rather than unweighted trade-return percentages.
+- Training parameter selection requires at least 30 trades and considers profit factor, return and drawdown. It remains a small predefined grid, not self-modifying AI.
+- Stricter filters may reduce trade count; no win-rate improvement is assumed until a fresh untouched out-of-sample test confirms it.
