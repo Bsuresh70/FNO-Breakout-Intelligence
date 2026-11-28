@@ -9,32 +9,24 @@ function rsi(a,p=14){let o=Array(a.length).fill(null),g=0,l=0;for(let i=1;i<=p;i
 function atr(a,i){let z=[];for(let k=Math.max(1,i-13);k<=i;k++)z.push(Math.max(a[k].high-a[k].low,Math.abs(a[k].high-a[k-1].close),Math.abs(a[k].low-a[k-1].close)));return z.reduce((x,y)=>x+y,0)/Math.max(1,z.length)}
 function sig(a,i,opt={}){
 let lb=opt.lb||20,vm=opt.vm||1.5;if(i<Math.max(lb,50)+2)return null;
-let c=a.map(x=>x.close),e20=ema(c,20),e50=ema(c,50),rr=rsi(c),prior=a.slice(i-lb,i),
-res=Math.max(...prior.map(x=>x.high)),sup=Math.min(...prior.map(x=>x.low)),
-base=a.slice(i-20,i).reduce((s,x)=>s+x.volume,0)/20,vr=base?a[i].volume/base:0,
-turn=a.slice(i-20,i).reduce((s,x)=>s+x.close*x.volume,0)/20/1e7,
-r=rr[i],bullRet=(c[i]/c[i-20]-1)*100,bullDist=(c[i]/res-1)*100,
-bearRet=(c[i]/c[i-20]-1)*100,bearDist=(c[i]/sup-1)*100;
+let c=a.map(x=>x.close),e20=ema(c,20),e50=ema(c,50),rr=rsi(c),prior=a.slice(i-lb,i);
+let res=Math.max(...prior.map(x=>x.high)),sup=Math.min(...prior.map(x=>x.low));
+let base=a.slice(i-20,i).reduce((s,x)=>s+x.volume,0)/20,vr=base?a[i].volume/base:0;
+let turn=a.slice(i-20,i).reduce((s,x)=>s+x.close*x.volume,0)/20/1e7,r=rr[i];
+let ret20=(c[i]/c[i-20]-1)*100,distUp=(c[i]/res-1)*100,distDown=(sup/c[i]-1)*100;
 if(turn<(opt.turn||0))return null;
-let direction="",cat="",dist=0,ret=0,level=0;
-if(c[i]>res&&vr>=vm&&c[i]>e20[i]&&e20[i]>e50[i]&&r>=50&&r<=75&&bullRet>0){
- direction="LONG";cat="CONFIRMED";dist=bullDist;ret=bullRet;level=res;
-}else if(c[i]<sup&&vr>=vm&&c[i]<e20[i]&&e20[i]<e50[i]&&r>=25&&r<=50&&bearRet<0){
- direction="SHORT";cat="CONFIRMED";dist=bearDist;ret=bearRet;level=sup;
-}else if(bullDist>=-3&&bullDist<=0&&c[i]>e20[i]&&r>=48&&bullRet>0){
- direction="LONG";cat="NEAR";dist=bullDist;ret=bullRet;level=res;
-}else if(bearDist>=0&&bearDist<=3&&c[i]<e20[i]&&r<=52&&bearRet<0){
- direction="SHORT";cat="NEAR";dist=bearDist;ret=bearRet;level=sup;
-}else if(bullDist>=-8&&bullDist< -3&&c[i]>e20[i]&&r>=50&&bullRet>0){
- direction="LONG";cat="EARLY";dist=bullDist;ret=bullRet;level=res;
-}else if(bearDist>3&&bearDist<=8&&c[i]<e20[i]&&r<=50&&bearRet<0){
- direction="SHORT";cat="EARLY";dist=bearDist;ret=bearRet;level=sup;
-}
+let direction="",cat="",dist=0,ret=ret20,level=0;
+if(c[i]>res&&vr>=vm&&c[i]>e20[i]&&e20[i]>e50[i]&&r>=50&&r<=75&&ret20>0){direction="LONG";cat="CONFIRMED";dist=distUp;level=res}
+else if(c[i]<sup&&vr>=vm&&c[i]<e20[i]&&e20[i]<e50[i]&&r>=25&&r<=50&&ret20<0){direction="SHORT";cat="CONFIRMED";dist=distDown;level=sup}
+else if(distUp>=-3&&distUp<=0&&c[i]>e20[i]&&r>=48&&ret20>0){direction="LONG";cat="NEAR";dist=distUp;level=res}
+else if(distDown>=0&&distDown<=3&&c[i]<e20[i]&&r<=52&&ret20<0){direction="SHORT";cat="NEAR";dist=distDown;level=sup}
+else if(distUp>=-8&&distUp< -3&&c[i]>e20[i]&&r>=50&&ret20>0){direction="LONG";cat="EARLY";dist=distUp;level=res}
+else if(distDown>3&&distDown<=8&&c[i]<e20[i]&&r<=50&&ret20<0){direction="SHORT";cat="EARLY";dist=distDown;level=sup}
 if(!direction)return null;
 let volScore=vr>=2?20:vr>=vm?15:vr>=1.1?8:0;
 let trendScore=direction==="LONG"?(c[i]>e20[i]&&e20[i]>e50[i]?15:8):(c[i]<e20[i]&&e20[i]<e50[i]?15:8);
 let momentumScore=(direction==="LONG"?(r>=55&&r<=70):(r>=30&&r<=45))?15:10;
-let score=(cat==="CONFIRMED"?20:cat==="NEAR"?12:6)+volScore+trendScore+momentumScore+(Math.abs(ret)>=5?10:7)+(turn>=2*(opt.turn||0)?10:5);
+let score=(cat==="CONFIRMED"?20:cat==="NEAR"?12:6)+volScore+trendScore+momentumScore+(Math.abs(ret20)>=5?10:ret20!==0?7:0)+(turn>=2*(opt.turn||0)?10:5);
 let recent=a.slice(i-10,i),entry=c[i],range=1.5*atr(a,i),stop,target,risk;
 if(direction==="LONG"){stop=Math.min(Math.max(Math.min(...recent.map(x=>x.low)),entry-range),entry*.985);risk=Math.max(entry-stop,entry*.005);target=entry+2*risk}
 else{stop=Math.max(Math.min(Math.max(...recent.map(x=>x.high)),entry+range),entry*1.015);risk=Math.max(stop-entry,entry*.005);target=entry-2*risk}
@@ -51,24 +43,16 @@ $("csvscan").onclick=()=>csv(state.signals,"FNO_Live_Signals.csv");
 function simulate(a,s,opt,from,to){
 let out=[],busy=-1;
 for(let i=55;i<a.length-1;i++){
- if(a[i].date<from||a[i].date>to||i<=busy)continue;
- let x=sig(a,i,{...opt,symbol:s});if(!x||x.cat!=="CONFIRMED")continue;
- let en=i+1,entry=a[en].open,dir=x.direction,stop=x.stop;
- let risk=dir==="LONG"?entry-stop:stop-entry;
- if(!(risk>0)||!Number.isFinite(risk))continue;
- // Skip adverse overnight gaps that have already crossed the proposed stop.
- if((dir==="LONG"&&entry<=stop)||(dir==="SHORT"&&entry>=stop))continue;
- let target=dir==="LONG"?entry+2*risk:entry-2*risk;
- let ex=Math.min(a.length-1,en+opt.hold-1),price=a[ex].close,why="TIME";
- for(let k=en;k<=ex;k++){
-  let stopHit=dir==="LONG"?a[k].low<=stop:a[k].high>=stop;
-  let targetHit=dir==="LONG"?a[k].high>=target:a[k].low<=target;
-  if(stopHit){ex=k;price=stop;why="STOP";break}
-  if(targetHit){ex=k;price=target;why="TARGET";break}
- }
- let ret=(dir==="LONG"?(price-entry)/entry:(entry-price)/entry)*100-opt.cost;
- out.push({symbol:s,direction:dir,signal:a[i].date,entryDate:a[en].date,exitDate:a[ex].date,entry:+entry.toFixed(2),stop:+stop.toFixed(2),target:+target.toFixed(2),exit:+price.toFixed(2),reason:why,netPct:+ret.toFixed(2),rMultiple:+((dir==="LONG"?(price-entry):(entry-price))/risk).toFixed(2)});
- busy=ex;
+if(a[i].date<from||a[i].date>to||i<=busy)continue;
+let x=sig(a,i,{...opt,symbol:s});if(!x||x.cat!=="CONFIRMED")continue;
+let en=i+1,entry=a[en].open,dir=x.direction,stop=x.stop,risk=dir==="LONG"?entry-stop:stop-entry;
+if(!(risk>0)||!Number.isFinite(risk))continue;
+if((dir==="LONG"&&entry<=stop)||(dir==="SHORT"&&entry>=stop))continue;
+let target=dir==="LONG"?entry+2*risk:entry-2*risk,ex=Math.min(a.length-1,en+opt.hold-1),price=a[ex].close,why="TIME";
+for(let k=en;k<=ex;k++){let sh=dir==="LONG"?a[k].low<=stop:a[k].high>=stop,th=dir==="LONG"?a[k].high>=target:a[k].low<=target;if(sh){ex=k;price=stop;why="STOP";break}if(th){ex=k;price=target;why="TARGET";break}}
+let ret=(dir==="LONG"?(price-entry)/entry:(entry-price)/entry)*100-opt.cost;
+out.push({symbol:s,direction:dir,signal:a[i].date,entryDate:a[en].date,exitDate:a[ex].date,entry:+entry.toFixed(2),stop:+stop.toFixed(2),target:+target.toFixed(2),exit:+price.toFixed(2),reason:why,netPct:+ret.toFixed(2),rMultiple:+((dir==="LONG"?(price-entry):(entry-price))/risk).toFixed(2)});
+busy=ex;
 }
 return out;
 }
