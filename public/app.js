@@ -151,15 +151,20 @@ $("runbt").onclick=async()=>{
   let optimise=$("tune").checked;
   let candidates=optimise?[{lb:20,vm:1.3},{lb:20,vm:1.5},{lb:20,vm:1.8},{lb:30,vm:1.3},{lb:30,vm:1.5},{lb:30,vm:1.8}]:[{lb:+$("lb").value,vm:+$("btvol").value}];
   let selected=null,selectedTrain=null,selectedStats=null,selectedScore=-Infinity;
+  let diagnosticCandidate=null,diagnosticTrain=null,diagnosticStats=null,diagnosticScore=-Infinity;
   for(let c of candidates){
    let tr=all.flatMap(x=>simulate(x.a,x.s,{...c,hold,cost,turn:+$("turn").value,benchmarkMap},from,split))
     .sort((a,b)=>a.entryDate.localeCompare(b.entryDate)||(b.score||0)-(a.score||0));
    let tm=stats(tr,cap,risk,5),g=gateReport(tm,30,1.05);
-   if(!g.passed)continue;
    let score=Math.log(Math.max(.05,tm.pf))*10+tm.ret-.7*Math.abs(tm.dd)+Math.min(tm.n,150)*.02;
+   if(score>diagnosticScore){diagnosticScore=score;diagnosticCandidate=c;diagnosticTrain=tr;diagnosticStats=tm}
+   if(!g.passed)continue;
    if(score>selectedScore){selectedScore=score;selected=c;selectedTrain=tr;selectedStats=tm}
   }
   let trainingGate=!!selected;
+  // If no candidate passes, retain the best training-only diagnostic candidate for display.
+  // This never authorises or triggers an out-of-sample test run.
+  if(!selected&&optimise&&diagnosticCandidate){selected=diagnosticCandidate;selectedTrain=diagnosticTrain;selectedStats=diagnosticStats;}
   if(!optimise){
    let c=candidates[0];
    selectedTrain=all.flatMap(x=>simulate(x.a,x.s,{...c,hold,cost,turn:+$("turn").value,benchmarkMap},from,split))
