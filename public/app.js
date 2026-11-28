@@ -22,23 +22,20 @@ let direction="",cat="",dist=0,ret=ret20,level=0;
 let tr=atr(a,i),bar=a[i],span=Math.max(0.000001,bar.high-bar.low),closePos=(bar.close-bar.low)/span,extension=Math.abs(c[i]-e20[i])/Math.max(tr,0.000001),strength=adx(a,i),bm=opt.benchmarkMap?.[a[i].date],rs20=bm?ret20-bm.ret20:null,marketUp=bm?bm.up:null;
 let longBreak=c[i]>res+0.10*tr,shortBreak=c[i]<sup-0.10*tr;
 if(longBreak&&vr>=vm&&c[i]>e20[i]&&e20[i]>e50[i]&&r>=54&&r<=72&&ret20>0&&closePos>=0.65&&extension<=2.5&&strength>=18&&(rs20===null||rs20>0)&&(marketUp===null||marketUp)){direction="LONG";cat="CONFIRMED";dist=distUp;level=res}
-else if(shortBreak&&vr>=vm&&c[i]<e20[i]&&e20[i]<e50[i]&&r>=28&&r<=46&&ret20<0&&closePos<=0.35&&extension<=2.5&&strength>=18&&(rs20===null||rs20<0)&&(marketUp===null||!marketUp)){direction="SHORT";cat="CONFIRMED";dist=distDown;level=sup}
 else if(distUp>=-3&&distUp<=0&&c[i]>e20[i]&&r>=48&&ret20>0){direction="LONG";cat="NEAR";dist=distUp;level=res}
-else if(distDown>=0&&distDown<=3&&c[i]<e20[i]&&r<=52&&ret20<0){direction="SHORT";cat="NEAR";dist=distDown;level=sup}
 else if(distUp>=-8&&distUp< -3&&c[i]>e20[i]&&r>=50&&ret20>0){direction="LONG";cat="EARLY";dist=distUp;level=res}
-else if(distDown>3&&distDown<=8&&c[i]<e20[i]&&r<=50&&ret20<0){direction="SHORT";cat="EARLY";dist=distDown;level=sup}
 if(!direction)return null;
-let trendScore=(direction==="LONG"?(c[i]>e20[i]&&e20[i]>e50[i]):(c[i]<e20[i]&&e20[i]<e50[i]))?20:10;
-let rsScore=rs20===null?8:(direction==="LONG"?(rs20>=3?15:rs20>0?10:0):(rs20<=-3?15:rs20<0?10:0));
+let trendScore=(c[i]>e20[i]&&e20[i]>e50[i])?20:10;
+let rsScore=rs20===null?8:(rs20>=3?15:rs20>0?10:0);
 let breakoutScore=cat==="CONFIRMED"?(closePos>=.75||closePos<=.25?20:16):cat==="NEAR"?12:6;
 let volScore=vr>=2.5?15:vr>=vm?12:vr>=1.1?6:0;
-let momentumScore=(direction==="LONG"?(r>=55&&r<=68):(r>=32&&r<=45))?15:9;
-let regimeScore=bm?(direction==="LONG"?(bm.up?10:0):(!bm.up?10:0)):5;
+let momentumScore=(r>=55&&r<=68)?15:9;
+let regimeScore=bm?(bm.up?10:0):5;
 let strengthScore=strength>=25?5:strength>=20?4:2;
 let score=Math.min(100,trendScore+rsScore+breakoutScore+volScore+momentumScore+regimeScore+strengthScore);
 let recent=a.slice(i-10,i),entry=c[i],range=1.5*tr,stop,target,risk;
 if(direction==="LONG"){let swing=Math.min(...recent.map(x=>x.low));stop=Math.min(entry*.995,Math.max(swing,entry-range));risk=Math.max(entry-stop,entry*.005);stop=entry-risk;target=entry+2*risk}
-else{let swing=Math.max(...recent.map(x=>x.high));stop=Math.max(entry*1.005,Math.min(swing,entry+range));risk=Math.max(stop-entry,entry*.005);stop=entry+risk;target=entry-2*risk}
+
 return {symbol:opt.symbol||"",date:a[i].date,cat,direction,score,ltp:c[i],res,sup,level,dist,vr,r,adx:strength,rs20,entry,stop,target,turn};
 }
 function auditLatest(a,opt={}){
@@ -96,23 +93,23 @@ function simulate(a,s,opt,from,to){
   let x=sig(a,i,{...opt,symbol:s});
   if(!x||x.cat!=="CONFIRMED")continue;
   let en=i+1;if(en>lastAllowed)continue;
-  let entry=a[en].open,dir=x.direction;
-  let signalRisk=dir==="LONG"?x.ltp-x.stop:x.stop-x.ltp;
+  let entry=a[en].open,dir="LONG";
+  let signalRisk=x.ltp-x.stop;
   signalRisk=Math.max(signalRisk,x.ltp*0.005);
   if(!(signalRisk>0)||!Number.isFinite(signalRisk)||!(entry>0))continue;
-  let stop=dir==="LONG"?entry-signalRisk:entry+signalRisk;
+  let stop=entry-signalRisk;
   let risk=dir==="LONG"?entry-stop:stop-entry;
   if(!(risk>0)||!Number.isFinite(risk))continue;
-  let target=dir==="LONG"?entry+2*risk:entry-2*risk;
+  let target=entry+2*risk;
   let ex=Math.min(lastAllowed,en+opt.hold-1),price=a[ex].close,why="TIME";
   for(let k=en;k<=ex;k++){
-   let sh=dir==="LONG"?a[k].low<=stop:a[k].high>=stop;
-   let th=dir==="LONG"?a[k].high>=target:a[k].low<=target;
+   let sh=a[k].low<=stop;
+   let th=a[k].high>=target;
    if(sh){ex=k;price=stop;why="STOP";break}
    if(th){ex=k;price=target;why="TARGET";break}
   }
-  let gross=(dir==="LONG"?(price-entry)/entry:(entry-price)/entry)*100;
-  out.push({symbol:s,direction:dir,signal:a[i].date,entryDate:a[en].date,exitDate:a[ex].date,entry:+entry.toFixed(2),stop:+stop.toFixed(2),target:+target.toFixed(2),exit:+price.toFixed(2),reason:why,netPct:+(gross-opt.cost).toFixed(3),rMultiple:+((dir==="LONG"?(price-entry):(entry-price))/risk).toFixed(2),score:x.score});
+  let gross=(price-entry)/entry*100;
+  out.push({symbol:s,direction:dir,signal:a[i].date,entryDate:a[en].date,exitDate:a[ex].date,entry:+entry.toFixed(2),stop:+stop.toFixed(2),target:+target.toFixed(2),exit:+price.toFixed(2),reason:why,netPct:+(gross-opt.cost).toFixed(3),rMultiple:+((price-entry)/risk).toFixed(2),score:x.score});
   busy=ex;
  }
  return out;
