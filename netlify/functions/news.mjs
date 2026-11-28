@@ -14,7 +14,7 @@ const decode = s => String(s || "")
   .replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, "<")
   .replace(/&gt;/g, ">").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n))
   .replace(/<[^>]*>/g, "").trim();
-const field = (block, name) => decode((block.match(new RegExp("<" + name + "(?:\\\\s[^>]*)?>([\\\\s\\\\S]*?)</" + name + ">", "i")) || [])[1] || "");
+const field = (block, name) => decode((block.match(new RegExp("<" + name + "(?:\\s[^>]*)?>([\\s\\S]*?)</" + name + ">", "i")) || [])[1] || "");
 const positive = [
   ["order win", /\b(wins? (a |an )?(major |large )?order|bags? (a |an )?order|secures? (a |an )?contract|landed? (a |an )?contract)\b/i, 3],
   ["earnings growth", /\b(profit|revenue|ebitda|earnings) (jumps?|surges?|rises?|grows?|growth|up)\b|\b(net profit|revenue) (doubles?|triples?|beats? estimates?)\b/i, 2],
