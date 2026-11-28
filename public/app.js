@@ -16,8 +16,10 @@ let turn=a.slice(i-20,i).reduce((s,x)=>s+x.close*x.volume,0)/20/1e7,r=rr[i];
 let ret20=(c[i]/c[i-20]-1)*100,distUp=(c[i]/res-1)*100,distDown=(c[i]/sup-1)*100;
 if(turn<(opt.turn||0))return null;
 let direction="",cat="",dist=0,ret=ret20,level=0;
-if(c[i]>res&&vr>=vm&&c[i]>e20[i]&&e20[i]>e50[i]&&r>=50&&r<=75&&ret20>0){direction="LONG";cat="CONFIRMED";dist=distUp;level=res}
-else if(c[i]<sup&&vr>=vm&&c[i]<e20[i]&&e20[i]<e50[i]&&r>=25&&r<=50&&ret20<0){direction="SHORT";cat="CONFIRMED";dist=distDown;level=sup}
+let tr=atr(a,i),bar=a[i],span=Math.max(0.000001,bar.high-bar.low),closePos=(bar.close-bar.low)/span,extension=Math.abs(c[i]-e20[i])/Math.max(tr,0.000001);
+let longBreak=c[i]>res+0.10*tr,shortBreak=c[i]<sup-0.10*tr;
+if(longBreak&&vr>=vm&&c[i]>e20[i]&&e20[i]>e50[i]&&r>=55&&r<=72&&ret20>0&&closePos>=0.65&&extension<=2.5){direction="LONG";cat="CONFIRMED";dist=distUp;level=res}
+else if(shortBreak&&vr>=vm&&c[i]<e20[i]&&e20[i]<e50[i]&&r>=28&&r<=45&&ret20<0&&closePos<=0.35&&extension<=2.5){direction="SHORT";cat="CONFIRMED";dist=distDown;level=sup}
 else if(distUp>=-3&&distUp<=0&&c[i]>e20[i]&&r>=48&&ret20>0){direction="LONG";cat="NEAR";dist=distUp;level=res}
 else if(distDown>=0&&distDown<=3&&c[i]<e20[i]&&r<=52&&ret20<0){direction="SHORT";cat="NEAR";dist=distDown;level=sup}
 else if(distUp>=-8&&distUp< -3&&c[i]>e20[i]&&r>=50&&ret20>0){direction="LONG";cat="EARLY";dist=distUp;level=res}
@@ -27,9 +29,9 @@ let volScore=vr>=2?20:vr>=vm?15:vr>=1.1?8:0;
 let trendScore=direction==="LONG"?(c[i]>e20[i]&&e20[i]>e50[i]?15:8):(c[i]<e20[i]&&e20[i]<e50[i]?15:8);
 let momentumScore=(direction==="LONG"?(r>=55&&r<=70):(r>=30&&r<=45))?15:10;
 let score=(cat==="CONFIRMED"?20:cat==="NEAR"?12:6)+volScore+trendScore+momentumScore+(Math.abs(ret20)>=5?10:ret20!==0?7:0)+(turn>=2*(opt.turn||0)?10:5);
-let recent=a.slice(i-10,i),entry=c[i],range=1.5*atr(a,i),stop,target,risk;
-if(direction==="LONG"){stop=Math.min(Math.max(Math.min(...recent.map(x=>x.low)),entry-range),entry*.985);risk=Math.max(entry-stop,entry*.005);target=entry+2*risk}
-else{stop=Math.max(Math.min(Math.max(...recent.map(x=>x.high)),entry+range),entry*1.015);risk=Math.max(stop-entry,entry*.005);target=entry-2*risk}
+let recent=a.slice(i-10,i),entry=c[i],range=1.5*tr,stop,target,risk;
+if(direction==="LONG"){let swing=Math.min(...recent.map(x=>x.low));stop=Math.min(entry*.995,Math.max(swing,entry-range));risk=Math.max(entry-stop,entry*.005);stop=entry-risk;target=entry+2*risk}
+else{let swing=Math.max(...recent.map(x=>x.high));stop=Math.max(entry*1.005,Math.min(swing,entry+range));risk=Math.max(stop-entry,entry*.005);stop=entry+risk;target=entry-2*risk}
 return {symbol:opt.symbol||"",date:a[i].date,cat,direction,score,ltp:c[i],res,sup,level,dist,vr,r,entry,stop,target,turn};
 }
 function auditLatest(a,opt={}){
@@ -58,14 +60,15 @@ $("runscan").onclick=async()=>{let errs=[],auditTotals={shortHistory:0,illiquid:
 state.signals.sort((a,b)=>b.score-a.score);$("nc").textContent=state.signals.filter(x=>x.cat==="CONFIRMED").length;$("nn").textContent=state.signals.filter(x=>x.cat==="NEAR").length;$("ne").textContent=state.signals.filter(x=>x.cat==="EARLY").length;$("breaks").textContent=$("nc").textContent;$("loaded").textContent=Object.keys(state.cache).length;$("last").textContent=new Date().toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"});$("csvscan").disabled=!state.signals.length;draw();if(errs.length||!state.signals.length){$("scanerr").classList.remove("hidden");let auditText=`Signal audit (latest available daily candle):\nNo qualifying signal: ${state.signals.length===0}\nInsufficient history: ${auditTotals.shortHistory}\nBelow turnover threshold: ${auditTotals.illiquid}\nBelow volume multiple: ${auditTotals.lowVolume}\nNo close beyond 20-day range: ${auditTotals.noPriceBreak}\nTrend not aligned: ${auditTotals.trendMismatch}\nRSI/momentum not aligned: ${auditTotals.rsiMismatch}\nPassed core confirmed filters: ${auditTotals.qualified}`;$("scanerr").textContent=auditText+(errs.length?`\n\n${errs.length} symbols failed; omitted:\n`+errs.slice(0,20).join("\n"):"")} }catch(e){$("scanerr").classList.remove("hidden");$("scanerr").textContent=e.message}finally{$("runscan").disabled=false}};
 $("csvscan").onclick=()=>csv(state.signals,"FNO_Live_Signals.csv");
 function simulate(a,s,opt,from,to){
-let out=[],busy=-1;
-for(let i=55;i<a.length-1;i++){
+let out=[],busy=-1,lastAllowed=-1;for(let k=0;k<a.length;k++)if(a[k].date<=to)lastAllowed=k;
+if(lastAllowed<0)return out;
+for(let i=55;i<lastAllowed;i++){
 if(a[i].date<from||a[i].date>to||i<=busy)continue;
 let x=sig(a,i,{...opt,symbol:s});if(!x||x.cat!=="CONFIRMED")continue;
 let en=i+1,entry=a[en].open,dir=x.direction,stop=x.stop,risk=dir==="LONG"?entry-stop:stop-entry;
 if(!(risk>0)||!Number.isFinite(risk))continue;
 if((dir==="LONG"&&entry<=stop)||(dir==="SHORT"&&entry>=stop))continue;
-let target=dir==="LONG"?entry+2*risk:entry-2*risk,ex=Math.min(a.length-1,en+opt.hold-1),price=a[ex].close,why="TIME";
+let target=dir==="LONG"?entry+2*risk:entry-2*risk,ex=Math.min(lastAllowed,en+opt.hold-1),price=a[ex].close,why="TIME";
 for(let k=en;k<=ex;k++){let sh=dir==="LONG"?a[k].low<=stop:a[k].high>=stop,th=dir==="LONG"?a[k].high>=target:a[k].low<=target;if(sh){ex=k;price=stop;why="STOP";break}if(th){ex=k;price=target;why="TARGET";break}}
 let ret=(dir==="LONG"?(price-entry)/entry:(entry-price)/entry)*100-opt.cost;
 out.push({symbol:s,direction:dir,signal:a[i].date,entryDate:a[en].date,exitDate:a[ex].date,entry:+entry.toFixed(2),stop:+stop.toFixed(2),target:+target.toFixed(2),exit:+price.toFixed(2),reason:why,netPct:+ret.toFixed(2),rMultiple:+((dir==="LONG"?(price-entry):(entry-price))/risk).toFixed(2)});
@@ -73,11 +76,11 @@ busy=ex;
 }
 return out;
 }
-function stats(ts,capital,risk){let eq=capital,peak=capital,dd=0,w=0,gw=0,gl=0;for(let t of ts){if(t.netPct>0){w++;gw+=t.netPct}else gl+=Math.abs(t.netPct);let qty=(eq*risk/100)/Math.max(.01,Math.abs(t.entry-t.stop));eq+=qty*t.entry*t.netPct/100;peak=Math.max(peak,eq);dd=Math.min(dd,(eq/peak-1)*100)}return {n:ts.length,win:ts.length?w/ts.length*100:0,ret:(eq/capital-1)*100,dd,pf:gl?gw/gl:0,eq}}
+function stats(ts,capital,risk){let eq=capital,peak=capital,dd=0,w=0,gp=0,gl=0;ts=[...ts].sort((a,b)=>a.entryDate.localeCompare(b.entryDate)||a.symbol.localeCompare(b.symbol));for(let t of ts){let qty=(eq*risk/100)/Math.max(.01,Math.abs(t.entry-t.stop)),pnl=qty*t.entry*t.netPct/100;if(pnl>0){w++;gp+=pnl}else gl+=Math.abs(pnl);eq+=pnl;peak=Math.max(peak,eq);dd=Math.min(dd,(eq/peak-1)*100)}return {n:ts.length,win:ts.length?w/ts.length*100:0,ret:(eq/capital-1)*100,dd,pf:gl?gp/gl:0,eq}}
 $("runbt").onclick=async()=>{let errors=[];$("bterr").classList.add("hidden");$("btout").classList.add("hidden");$("runbt").disabled=true;try{if(!state.symbols.length)await universe();let from=$("from").value,to=$("to").value||new Date().toISOString().slice(0,10);if(from>=to)throw Error("End date must be after start date.");let syms=state.symbols.slice(0,+$("limit").value),warm=new Date(new Date(from).getTime()-120*86400000).toISOString().slice(0,10),all=[],done=0;$("btprogress").classList.remove("hidden");for(let i=0;i<syms.length;i+=2){await Promise.all(syms.slice(i,i+2).map(async s=>{try{let a=await history(s,warm,to);if(a.length>60)all.push({s,a})}catch(e){errors.push(s+": "+e.message)}}));done=Math.min(i+2,syms.length);$("btmsg").textContent=`Loading historical bars ${done}/${syms.length}`;$("btpct").textContent=Math.round(done/syms.length*60)+"%";$("btbar").style.width=(done/syms.length*60)+"%"}
 if(!all.length)throw Error("No usable historical prices downloaded. Try fewer symbols or a shorter period.");
 let split=new Date(new Date(from).getTime()+(new Date(to)-new Date(from))*.7).toISOString().slice(0,10),hold=Math.min(20,Math.max(1,+$("hold").value)),cost=+$("cost").value,cap=+$("capital").value,risk=+$("risk").value,cands=$("tune").checked?[{lb:20,vm:1.3},{lb:20,vm:1.5},{lb:20,vm:1.8},{lb:30,vm:1.3},{lb:30,vm:1.5},{lb:30,vm:1.8}]:[{lb:+$("lb").value,vm:+$("btvol").value}],best=cands[0],bestScore=-1e9,train=[];
-for(let c of cands){let t=all.flatMap(x=>simulate(x.a,x.s,{...c,hold,cost,turn:+$("turn").value},from,split)),m=stats(t,cap,risk);let score=m.n>=8?m.ret-.7*Math.abs(m.dd):-999+m.n;if(score>bestScore){bestScore=score;best=c;train=t}}
+for(let c of cands){let t=all.flatMap(x=>simulate(x.a,x.s,{...c,hold,cost,turn:+$("turn").value},from,split)).sort((a,b)=>a.entryDate.localeCompare(b.entryDate)),m=stats(t,cap,risk);let score=m.n>=30?(Math.log(Math.max(0.05,m.pf))*12+m.ret-0.8*Math.abs(m.dd)+Math.min(m.n,150)*0.03):-999+m.n;if(score>bestScore){bestScore=score;best=c;train=t}}
 let testFrom=$("tune").checked?new Date(new Date(split).getTime()+86400000).toISOString().slice(0,10):from;state.trades=all.flatMap(x=>simulate(x.a,x.s,{...best,hold,cost,turn:+$("turn").value},testFrom,to)).sort((a,b)=>a.entryDate.localeCompare(b.entryDate));let m=stats(state.trades,cap,risk);$("trades").textContent=m.n;$("win").textContent=f(m.win,1)+"%";$("ret").textContent=pc(m.ret);$("dd").textContent=f(m.dd,1)+"%";$("diag").innerHTML=[["Profit factor",f(m.pf)],["Ending equity","₹"+Math.round(m.eq).toLocaleString("en-IN")],["Symbols downloaded",all.length],["Download failures",errors.length],["Test period",testFrom+" to "+to]].map(x=>`<div><small>${x[0]}</small><b>${x[1]}</b></div>`).join("");let tm=stats(train,cap,risk);$("tuneout").innerHTML=[["Selected parameters",best.lb+" day / "+best.vm+"×"],["Training trades",tm.n],["Training return",pc(tm.ret)],["Training drawdown",f(tm.dd,1)+"%"],["Validation","Chronological 70/30"]].map(x=>`<div><small>${x[0]}</small><b>${x[1]}</b></div>`).join("")+"<p class='warning'>Small predefined parameter grid only. Test period is not used for tuning. Results are provisional when trade count is low.</p>";
 $("tradetable").innerHTML=state.trades.length?`<table><thead><tr><th>Symbol</th><th>Direction</th><th>Signal</th><th>Entry</th><th>Exit</th><th>Entry ₹</th><th>Stop ₹</th><th>Exit ₹</th><th>Reason</th><th>Net %</th><th>R</th></tr></thead><tbody>${state.trades.map(t=>`<tr><td>${t.symbol}</td><td>${t.direction}</td><td>${t.signal}</td><td>${t.entryDate}</td><td>${t.exitDate}</td><td>${f(t.entry)}</td><td>${f(t.stop)}</td><td>${f(t.exit)}</td><td>${t.reason}</td><td>${pc(t.netPct)}</td><td>${f(t.rMultiple)}</td></tr>`).join("")}</tbody></table>`:'<div class="empty">No confirmed breakout trades in test period.</div>';$("btout").classList.remove("hidden");$("btpct").textContent="100%";$("btbar").style.width="100%";if(errors.length){$("bterr").classList.remove("hidden");$("bterr").textContent=errors.slice(0,15).join("\n")}}
 catch(e){$("bterr").classList.remove("hidden");$("bterr").textContent=e.message}finally{$("runbt").disabled=false}};
