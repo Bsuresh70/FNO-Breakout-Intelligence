@@ -9,14 +9,14 @@ function ema(a,p){let k=2/(p+1),v=a[0];return a.map((x,i)=>(v=i?x*k+v*(1-k):x))}
 function rsi(a,p=14){let o=Array(a.length).fill(null),g=0,l=0;for(let i=1;i<=p;i++){let d=a[i]-a[i-1];g+=Math.max(d,0);l+=Math.max(-d,0)}g/=p;l/=p;o[p]=l?100-100/(1+g/l):100;for(let i=p+1;i<a.length;i++){let d=a[i]-a[i-1];g=(g*(p-1)+Math.max(d,0))/p;l=(l*(p-1)+Math.max(-d,0))/p;o[i]=l?100-100/(1+g/l):100}return o}
 function atr(a,i){let z=[];for(let k=Math.max(1,i-13);k<=i;k++)z.push(Math.max(a[k].high-a[k].low,Math.abs(a[k].high-a[k-1].close),Math.abs(a[k].low-a[k-1].close)));return z.reduce((x,y)=>x+y,0)/Math.max(1,z.length)}
 function adx(a,i,p=14){if(i<p*2)return 0;let dx=[];for(let end=i-p+1;end<=i;end++){let tr=0,plus=0,minus=0;for(let k=end-p+1;k<=end;k++){let up=a[k].high-a[k-1].high,dn=a[k-1].low-a[k].low;tr+=Math.max(a[k].high-a[k].low,Math.abs(a[k].high-a[k-1].close),Math.abs(a[k].low-a[k-1].close));if(up>dn&&up>0)plus+=up;if(dn>up&&dn>0)minus+=dn}let pdi=tr?100*plus/tr:0,mdi=tr?100*minus/tr:0;dx.push(pdi+mdi?100*Math.abs(pdi-mdi)/(pdi+mdi):0)}return dx.reduce((x,y)=>x+y,0)/dx.length}
-function makeBenchmarkMap(rows){let out={};if(!rows||rows.length<55)return out;let c=rows.map(x=>x.close),e50=ema(c,50);for(let i=50;i<rows.length;i++)out[rows[i].date]={ret20:(c[i]/c[i-20]-1)*100,ret10:(c[i]/c[i-10]-1)*100,up:c[i]>e50[i]};return out}
+function makeBenchmarkMap(rows){let out={};if(!rows||rows.length<55)return out;let c=rows.map(x=>x.close),e50=ema(c,50);for(let i=50;i<rows.length;i++)out[rows[i].date]={ret20:(c[i]/c[i-20]-1)*100,ret10:(c[i]/c[i-9]-1)*100,up:c[i]>e50[i]};return out}
 function sig(a,i,opt={}){
 let lb=opt.lb||20,vm=opt.vm||1.5;if(i<Math.max(lb,50)+2)return null;
 let c=a.map(x=>x.close),e20=ema(c,20),e50=ema(c,50),rr=rsi(c),prior=a.slice(i-lb,i);
 let res=Math.max(...prior.map(x=>x.high)),sup=Math.min(...prior.map(x=>x.low));
 let base=a.slice(i-20,i).reduce((s,x)=>s+x.volume,0)/20,vr=base?a[i].volume/base:0;
 let turn=a.slice(i-20,i).reduce((s,x)=>s+x.close*x.volume,0)/20/1e7,r=rr[i];
-let ret20=(c[i]/c[i-20]-1)*100,ret10=(c[i]/c[i-10]-1)*100,distUp=(c[i]/res-1)*100,distDown=(c[i]/sup-1)*100;
+let ret20=(c[i]/c[i-20]-1)*100,ret10=(c[i]/c[i-9]-1)*100,distUp=(c[i]/res-1)*100,distDown=(c[i]/sup-1)*100;
 if(turn<(opt.turn||0))return null;
 let direction="",cat="",dist=0,ret=ret20,level=0;
 let tr=atr(a,i),bar=a[i],span=Math.max(0.000001,bar.high-bar.low),closePos=(bar.close-bar.low)/span,extension=Math.abs(c[i]-e20[i])/Math.max(tr,0.000001),strength=adx(a,i),bm=opt.benchmarkMap?.[a[i].date],rs20=bm?ret20-bm.ret20:null,rs10=bm&&Number.isFinite(bm.ret10)?ret10-bm.ret10:null,marketUp=bm?bm.up:null;\nlet last10=a.slice(i-9,i+1),positiveDays10=last10.filter((x,k)=>k>0&&x.close>last10[k-1].close).length,avgVol10=last10.reduce((v,x)=>v+x.volume,0)/10,prev10=a.slice(i-19,i-9),avgVolPrev10=prev10.reduce((v,x)=>v+x.volume,0)/10,volTrend10=avgVolPrev10?avgVol10/avgVolPrev10:0,high10=Math.max(...last10.map(x=>x.high)),low10=Math.min(...last10.map(x=>x.low)),rangePos10=high10>low10?(c[i]-low10)/(high10-low10):0;
