@@ -1,4 +1,4 @@
-# F&O Breakout Intelligence V1.0
+# F&O Breakout Intelligence V1.1
 ## Browser-only deployment
 1. Create a GitHub repository using Chrome.
 2. Upload all extracted files and folders, preserving `public/`, `netlify/functions/`, and `netlify.toml`.
@@ -31,3 +31,9 @@ Google Sheets is deliberately not connected until you share the destination shee
 - Signals: bullish LONG and bearish SHORT
 - Risk per trade: 1% of current simulated equity (user-adjustable)
 - Both stop and target touched in the same daily candle: conservative stop-first assumption.
+
+
+## Confirmed settings
+- Both bullish LONG and bearish SHORT signals
+- Holding period 1–20 sessions (default 20)
+- 1% risk per trade (user adjustable)
