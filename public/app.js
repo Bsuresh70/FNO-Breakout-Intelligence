@@ -1,0 +1,84 @@
+const $=id=>document.getElementById(id), state={symbols:[],cache:{},signals:[],trades:[]};
+const api=async p=>{let r=await fetch("/api/market?"+new URLSearchParams(p)),j=await r.json();if(!r.ok)throw Error(j.error||"Data request failed");return j};
+const f=(x,n=2)=>Number.isFinite(+x)?(+x).toFixed(n):"—",pc=x=>(x>=0?"+":"")+f(x)+"%";
+function page(p){document.querySelectorAll(".page").forEach(x=>x.classList.toggle("active",x.id===p));document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("active",x.dataset.page===p));$("heading").textContent={dash:"Market overview",scan:"Live F&O scanner",test:"Backtesting laboratory",rules:"Signal methodology"}[p]}
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>page(b.dataset.page));document.querySelectorAll("[data-jump]").forEach(b=>b.onclick=()=>page(b.dataset.jump));
+async function universe(){let x=await api({type:"universe"});state.symbols=x.symbols;$("univ").textContent=x.count;$("status").textContent="● NSE UNIVERSE READY";$("status").style.color="#59dfb4";return x}
+function ema(a,p){let k=2/(p+1),v=a[0];return a.map((x,i)=>(v=i?x*k+v*(1-k):x))}
+function rsi(a,p=14){let o=Array(a.length).fill(null),g=0,l=0;for(let i=1;i<=p;i++){let d=a[i]-a[i-1];g+=Math.max(d,0);l+=Math.max(-d,0)}g/=p;l/=p;o[p]=l?100-100/(1+g/l):100;for(let i=p+1;i<a.length;i++){let d=a[i]-a[i-1];g=(g*(p-1)+Math.max(d,0))/p;l=(l*(p-1)+Math.max(-d,0))/p;o[i]=l?100-100/(1+g/l):100}return o}
+function atr(a,i){let z=[];for(let k=Math.max(1,i-13);k<=i;k++)z.push(Math.max(a[k].high-a[k].low,Math.abs(a[k].high-a[k-1].close),Math.abs(a[k].low-a[k-1].close)));return z.reduce((x,y)=>x+y,0)/Math.max(1,z.length)}
+function sig(a,i,opt={}){
+let lb=opt.lb||20,vm=opt.vm||1.5;if(i<Math.max(lb,50)+2)return null;
+let c=a.map(x=>x.close),e20=ema(c,20),e50=ema(c,50),rr=rsi(c),prior=a.slice(i-lb,i),
+res=Math.max(...prior.map(x=>x.high)),sup=Math.min(...prior.map(x=>x.low)),
+base=a.slice(i-20,i).reduce((s,x)=>s+x.volume,0)/20,vr=base?a[i].volume/base:0,
+turn=a.slice(i-20,i).reduce((s,x)=>s+x.close*x.volume,0)/20/1e7,
+r=rr[i],bullRet=(c[i]/c[i-20]-1)*100,bullDist=(c[i]/res-1)*100,
+bearRet=(c[i]/c[i-20]-1)*100,bearDist=(c[i]/sup-1)*100;
+if(turn<(opt.turn||0))return null;
+let direction="",cat="",dist=0,ret=0,level=0;
+if(c[i]>res&&vr>=vm&&c[i]>e20[i]&&e20[i]>e50[i]&&r>=50&&r<=75&&bullRet>0){
+ direction="LONG";cat="CONFIRMED";dist=bullDist;ret=bullRet;level=res;
+}else if(c[i]<sup&&vr>=vm&&c[i]<e20[i]&&e20[i]<e50[i]&&r>=25&&r<=50&&bearRet<0){
+ direction="SHORT";cat="CONFIRMED";dist=bearDist;ret=bearRet;level=sup;
+}else if(bullDist>=-3&&bullDist<=0&&c[i]>e20[i]&&r>=48&&bullRet>0){
+ direction="LONG";cat="NEAR";dist=bullDist;ret=bullRet;level=res;
+}else if(bearDist>=0&&bearDist<=3&&c[i]<e20[i]&&r<=52&&bearRet<0){
+ direction="SHORT";cat="NEAR";dist=bearDist;ret=bearRet;level=sup;
+}else if(bullDist>=-8&&bullDist< -3&&c[i]>e20[i]&&r>=50&&bullRet>0){
+ direction="LONG";cat="EARLY";dist=bullDist;ret=bullRet;level=res;
+}else if(bearDist>3&&bearDist<=8&&c[i]<e20[i]&&r<=50&&bearRet<0){
+ direction="SHORT";cat="EARLY";dist=bearDist;ret=bearRet;level=sup;
+}
+if(!direction)return null;
+let volScore=vr>=2?20:vr>=vm?15:vr>=1.1?8:0;
+let trendScore=direction==="LONG"?(c[i]>e20[i]&&e20[i]>e50[i]?15:8):(c[i]<e20[i]&&e20[i]<e50[i]?15:8);
+let momentumScore=(direction==="LONG"?(r>=55&&r<=70):(r>=30&&r<=45))?15:10;
+let score=(cat==="CONFIRMED"?20:cat==="NEAR"?12:6)+volScore+trendScore+momentumScore+(Math.abs(ret)>=5?10:7)+(turn>=2*(opt.turn||0)?10:5);
+let recent=a.slice(i-10,i),entry=c[i],range=1.5*atr(a,i),stop,target,risk;
+if(direction==="LONG"){stop=Math.min(Math.max(Math.min(...recent.map(x=>x.low)),entry-range),entry*.985);risk=Math.max(entry-stop,entry*.005);target=entry+2*risk}
+else{stop=Math.max(Math.min(Math.max(...recent.map(x=>x.high)),entry+range),entry*1.015);risk=Math.max(stop-entry,entry*.005);target=entry-2*risk}
+return {symbol:opt.symbol||"",date:a[i].date,cat,direction,score,ltp:c[i],res,sup,level,dist,vr,r,entry,stop,target,turn};
+}
+async function history(s,from,to){if(state.cache[s])return state.cache[s];let x=await api({type:"history",symbol:s,from,to});state.cache[s]=x.rows;return x.rows}
+function table(rows){if(!rows.length)return '<div class="empty">No qualifying signals. The scanner does not force trades.</div>';return `<table><thead><tr><th>Symbol</th><th>Direction</th><th>Signal</th><th>Score</th><th>LTP</th><th>Breakout level</th><th>Distance</th><th>Volume</th><th>RSI</th><th>Entry</th><th>Stop</th><th>Target</th><th>Date</th></tr></thead><tbody>${rows.map(x=>`<tr><td class="sym">${x.symbol}</td><td>${x.direction}</td><td><span class="tag ${x.cat.toLowerCase()}">${x.cat}</span></td><td>${x.score}</td><td>${f(x.ltp)}</td><td>${f(x.level)}</td><td>${pc(x.dist)}</td><td>${f(x.vr)}×</td><td>${f(x.r,1)}</td><td>${f(x.entry)}</td><td>${f(x.stop)}</td><td>${f(x.target)}</td><td>${x.date}</td></tr>`).join("")}</tbody></table>`}
+function csv(rows,name){if(!rows.length)return;let keys=Object.keys(rows[0]),q=v=>'"'+String(v??"").replace(/"/g,'""')+'"',s=[keys.join(","),...rows.map(x=>keys.map(k=>q(x[k])).join(","))].join("\r\n"),a=document.createElement("a");a.href=URL.createObjectURL(new Blob([s],{type:"text/csv"}));a.download=name;a.click();URL.revokeObjectURL(a.href)}
+let tab="CONFIRMED";function draw(){let rows=state.signals.filter(x=>tab==="ALL"||x.cat===tab);$("scantable").innerHTML=table(rows);$("tableheading").textContent=tab==="ALL"?"All qualified signals":tab+" signals"}
+document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{tab=b.dataset.tab;document.querySelectorAll("[data-tab]").forEach(x=>x.classList.toggle("selected",x===b));draw()});
+$("runscan").onclick=async()=>{let errs=[];$("scanerr").classList.add("hidden");$("runscan").disabled=true;try{if(!state.symbols.length)await universe();let syms=state.symbols.slice(0,+$("limit").value),from=new Date(Date.now()-260*86400000).toISOString().slice(0,10),to=new Date().toISOString().slice(0,10),done=0;state.signals=[];$("scanprogress").classList.remove("hidden");for(let i=0;i<syms.length;i+=3){await Promise.all(syms.slice(i,i+3).map(async s=>{try{let a=await history(s,from,to),x=sig(a,a.length-1,{symbol:s,vm:+$("vm").value,turn:+$("turn").value});if(x)state.signals.push(x)}catch(e){errs.push(s+": "+e.message)}}));done=Math.min(i+3,syms.length);$("scanmsg").textContent=`Scanning ${done}/${syms.length}`;$("scanpct").textContent=Math.round(done/syms.length*100)+"%";$("scanbar").style.width=(done/syms.length*100)+"%";await new Promise(r=>setTimeout(r,150))}
+state.signals.sort((a,b)=>b.score-a.score);$("nc").textContent=state.signals.filter(x=>x.cat==="CONFIRMED").length;$("nn").textContent=state.signals.filter(x=>x.cat==="NEAR").length;$("ne").textContent=state.signals.filter(x=>x.cat==="EARLY").length;$("breaks").textContent=$("nc").textContent;$("loaded").textContent=Object.keys(state.cache).length;$("last").textContent=new Date().toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"});$("csvscan").disabled=!state.signals.length;draw();if(errs.length){$("scanerr").classList.remove("hidden");$("scanerr").textContent=`${errs.length} symbols failed; omitted from results:\n`+errs.slice(0,20).join("\n")} }catch(e){$("scanerr").classList.remove("hidden");$("scanerr").textContent=e.message}finally{$("runscan").disabled=false}};
+$("csvscan").onclick=()=>csv(state.signals,"FNO_Live_Signals.csv");
+function simulate(a,s,opt,from,to){
+let out=[],busy=-1;
+for(let i=55;i<a.length-1;i++){
+ if(a[i].date<from||a[i].date>to||i<=busy)continue;
+ let x=sig(a,i,{...opt,symbol:s});if(!x||x.cat!=="CONFIRMED")continue;
+ let en=i+1,entry=a[en].open,dir=x.direction,stop=x.stop;
+ let risk=dir==="LONG"?entry-stop:stop-entry;
+ if(!(risk>0)||!Number.isFinite(risk))continue;
+ // Skip adverse overnight gaps that have already crossed the proposed stop.
+ if((dir==="LONG"&&entry<=stop)||(dir==="SHORT"&&entry>=stop))continue;
+ let target=dir==="LONG"?entry+2*risk:entry-2*risk;
+ let ex=Math.min(a.length-1,en+opt.hold-1),price=a[ex].close,why="TIME";
+ for(let k=en;k<=ex;k++){
+  let stopHit=dir==="LONG"?a[k].low<=stop:a[k].high>=stop;
+  let targetHit=dir==="LONG"?a[k].high>=target:a[k].low<=target;
+  if(stopHit){ex=k;price=stop;why="STOP";break}
+  if(targetHit){ex=k;price=target;why="TARGET";break}
+ }
+ let ret=(dir==="LONG"?(price-entry)/entry:(entry-price)/entry)*100-opt.cost;
+ out.push({symbol:s,direction:dir,signal:a[i].date,entryDate:a[en].date,exitDate:a[ex].date,entry:+entry.toFixed(2),stop:+stop.toFixed(2),target:+target.toFixed(2),exit:+price.toFixed(2),reason:why,netPct:+ret.toFixed(2),rMultiple:+((dir==="LONG"?(price-entry):(entry-price))/risk).toFixed(2)});
+ busy=ex;
+}
+return out;
+}
+function stats(ts,capital,risk){let eq=capital,peak=capital,dd=0,w=0,gw=0,gl=0;for(let t of ts){if(t.netPct>0){w++;gw+=t.netPct}else gl+=Math.abs(t.netPct);let qty=(eq*risk/100)/Math.max(.01,t.entry-t.stop);eq+=qty*t.entry*t.netPct/100;peak=Math.max(peak,eq);dd=Math.min(dd,(eq/peak-1)*100)}return {n:ts.length,win:ts.length?w/ts.length*100:0,ret:(eq/capital-1)*100,dd,pf:gl?gw/gl:0,eq}}
+$("runbt").onclick=async()=>{let errors=[];$("bterr").classList.add("hidden");$("btout").classList.add("hidden");$("runbt").disabled=true;try{if(!state.symbols.length)await universe();let from=$("from").value,to=$("to").value||new Date().toISOString().slice(0,10);if(from>=to)throw Error("End date must be after start date.");let syms=state.symbols.slice(0,+$("limit").value),warm=new Date(new Date(from).getTime()-120*86400000).toISOString().slice(0,10),all=[],done=0;$("btprogress").classList.remove("hidden");for(let i=0;i<syms.length;i+=3){await Promise.all(syms.slice(i,i+3).map(async s=>{try{let a=await history(s,warm,to);if(a.length>60)all.push({s,a})}catch(e){errors.push(s+": "+e.message)}}));done=Math.min(i+3,syms.length);$("btmsg").textContent=`Loading historical bars ${done}/${syms.length}`;$("btpct").textContent=Math.round(done/syms.length*60)+"%";$("btbar").style.width=(done/syms.length*60)+"%"}
+if(!all.length)throw Error("No usable historical prices downloaded. Try fewer symbols or a shorter period.");
+let split=new Date(new Date(from).getTime()+(new Date(to)-new Date(from))*.7).toISOString().slice(0,10),hold=Math.min(20,Math.max(1,+$("hold").value)),cost=+$("cost").value,cap=+$("capital").value,risk=+$("risk").value/100,cands=$("tune").checked?[{lb:20,vm:1.3},{lb:20,vm:1.5},{lb:20,vm:1.8},{lb:30,vm:1.3},{lb:30,vm:1.5},{lb:30,vm:1.8}]:[{lb:+$("lb").value,vm:+$("btvol").value}],best=cands[0],bestScore=-1e9,train=[];
+for(let c of cands){let t=all.flatMap(x=>simulate(x.a,x.s,{...c,hold,cost,turn:+$("turn").value},from,split)),m=stats(t,cap,risk);let score=m.n>=8?m.ret-.7*Math.abs(m.dd):-999+m.n;if(score>bestScore){bestScore=score;best=c;train=t}}
+let testFrom=$("tune").checked?new Date(new Date(split).getTime()+86400000).toISOString().slice(0,10):from;state.trades=all.flatMap(x=>simulate(x.a,x.s,{...best,hold,cost,turn:+$("turn").value},testFrom,to)).sort((a,b)=>a.entryDate.localeCompare(b.entryDate));let m=stats(state.trades,cap,risk);$("trades").textContent=m.n;$("win").textContent=f(m.win,1)+"%";$("ret").textContent=pc(m.ret);$("dd").textContent=f(m.dd,1)+"%";$("diag").innerHTML=[["Profit factor",f(m.pf)],["Ending equity","₹"+Math.round(m.eq).toLocaleString("en-IN")],["Symbols downloaded",all.length],["Download failures",errors.length],["Test period",testFrom+" to "+to]].map(x=>`<div><small>${x[0]}</small><b>${x[1]}</b></div>`).join("");let tm=stats(train,cap,risk);$("tuneout").innerHTML=[["Selected parameters",best.lb+" day / "+best.vm+"×"],["Training trades",tm.n],["Training return",pc(tm.ret)],["Training drawdown",f(tm.dd,1)+"%"],["Validation","Chronological 70/30"]].map(x=>`<div><small>${x[0]}</small><b>${x[1]}</b></div>`).join("")+"<p class='warning'>Small predefined parameter grid only. Test period is not used for tuning. Results are provisional when trade count is low.</p>";
+$("tradetable").innerHTML=state.trades.length?`<table><thead><tr><th>Symbol</th><th>Direction</th><th>Signal</th><th>Entry</th><th>Exit</th><th>Entry ₹</th><th>Stop ₹</th><th>Exit ₹</th><th>Reason</th><th>Net %</th><th>R</th></tr></thead><tbody>${state.trades.map(t=>`<tr><td>${t.symbol}</td><td>${t.direction}</td><td>${t.signal}</td><td>${t.entryDate}</td><td>${t.exitDate}</td><td>${f(t.entry)}</td><td>${f(t.stop)}</td><td>${f(t.exit)}</td><td>${t.reason}</td><td>${pc(t.netPct)}</td><td>${f(t.rMultiple)}</td></tr>`).join("")}</tbody></table>`:'<div class="empty">No confirmed breakout trades in test period.</div>';$("btout").classList.remove("hidden");$("btpct").textContent="100%";$("btbar").style.width="100%";if(errors.length){$("bterr").classList.remove("hidden");$("bterr").textContent=errors.slice(0,15).join("\n")}}
+catch(e){$("bterr").classList.remove("hidden");$("bterr").textContent=e.message}finally{$("runbt").disabled=false}};
+$("csvtrades").onclick=()=>csv(state.trades,"FNO_Backtest_Trades.csv");$("reload").onclick=async()=>{state.cache={};try{await universe();alert("F&O universe refreshed")}catch(e){alert(e.message)}};
+(async()=>{let d=new Date();$("to").value=d.toISOString().slice(0,10);try{await universe()}catch(e){$("status").textContent="● DATA SOURCE ERROR";$("status").style.color="#ff788b";console.warn(e)}})();
