@@ -1,4 +1,4 @@
-# F&O Breakout Intelligence V1.2
+# F&O Breakout Intelligence V1.4
 ## Browser-only deployment
 1. Create a GitHub repository using Chrome.
 2. Upload all extracted files and folders, preserving `public/`, `netlify/functions/`, and `netlify.toml`.
@@ -47,3 +47,14 @@ Google Sheets is deliberately not connected until you share the destination shee
 - Profit factor is calculated from simulated currency P&L rather than unweighted trade-return percentages.
 - Training parameter selection requires at least 30 trades and considers profit factor, return and drawdown. It remains a small predefined grid, not self-modifying AI.
 - Stricter filters may reduce trade count; no win-rate improvement is assumed until a fresh untouched out-of-sample test confirms it.
+
+
+## V1.4 strict optimisation and validation
+- Optimisation is a separate optional switch. When enabled, the parameter grid is evaluated only on the first 70% chronological training window.
+- The final 30% is a strict untouched out-of-sample validation window. It is not used for parameter selection.
+- No baseline fallback: if no candidate passes training gates, no test result is presented as a validated strategy.
+- Training gates: at least 30 portfolio trades, profit factor > 1.05, positive net return and realised-equity drawdown better than -20%.
+- Test gates: at least 20 portfolio trades, profit factor > 1.00, positive net return and realised-equity drawdown better than -20%.
+- Manual-parameter mode is also subject to training and out-of-sample gates.
+- Stop distance is carried from signal-day structure/ATR to the next-session open; target is recalculated at 2R from the simulated entry. Stop is assumed first if stop and target touch on the same daily candle.
+- Validation is a research filter, not a guarantee. Small samples fail closed; do not repeatedly tune against the same test window.

@@ -66,29 +66,145 @@ $("runscan").onclick=async()=>{let errs=[],auditTotals={shortHistory:0,illiquid:
 state.signals.sort((a,b)=>b.score-a.score);$("nc").textContent=state.signals.filter(x=>x.cat==="CONFIRMED").length;$("nn").textContent=state.signals.filter(x=>x.cat==="NEAR").length;$("ne").textContent=state.signals.filter(x=>x.cat==="EARLY").length;$("breaks").textContent=$("nc").textContent;$("loaded").textContent=Object.keys(state.cache).length;$("last").textContent=new Date().toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"});$("csvscan").disabled=!state.signals.length;draw();if(errs.length||!state.signals.length){$("scanerr").classList.remove("hidden");let auditText=`Signal audit (latest available daily candle):\nNo qualifying signal: ${state.signals.length===0}\nInsufficient history: ${auditTotals.shortHistory}\nBelow turnover threshold: ${auditTotals.illiquid}\nBelow volume multiple: ${auditTotals.lowVolume}\nNo close beyond 20-day range: ${auditTotals.noPriceBreak}\nTrend not aligned: ${auditTotals.trendMismatch}\nRSI/momentum not aligned: ${auditTotals.rsiMismatch}\nPassed core confirmed filters: ${auditTotals.qualified}`;$("scanerr").textContent=auditText+(errs.length?`\n\n${errs.length} symbols failed; omitted:\n`+errs.slice(0,20).join("\n"):"")} }catch(e){$("scanerr").classList.remove("hidden");$("scanerr").textContent=e.message}finally{$("runscan").disabled=false}};
 $("csvscan").onclick=()=>csv(state.signals,"FNO_Live_Signals.csv");
 function simulate(a,s,opt,from,to){
-let out=[],busy=-1,lastAllowed=-1;for(let k=0;k<a.length;k++)if(a[k].date<=to)lastAllowed=k;
-if(lastAllowed<0)return out;
-for(let i=55;i<lastAllowed;i++){
-if(a[i].date<from||a[i].date>to||i<=busy)continue;
-let x=sig(a,i,{...opt,symbol:s});if(!x||x.cat!=="CONFIRMED")continue;
-let en=i+1,entry=a[en].open,dir=x.direction,stop=x.stop,risk=dir==="LONG"?entry-stop:stop-entry;
-if(!(risk>0)||!Number.isFinite(risk))continue;
-if((dir==="LONG"&&entry<=stop)||(dir==="SHORT"&&entry>=stop))continue;
-let target=dir==="LONG"?entry+2*risk:entry-2*risk,ex=Math.min(lastAllowed,en+opt.hold-1),price=a[ex].close,why="TIME";
-for(let k=en;k<=ex;k++){let sh=dir==="LONG"?a[k].low<=stop:a[k].high>=stop,th=dir==="LONG"?a[k].high>=target:a[k].low<=target;if(sh){ex=k;price=stop;why="STOP";break}if(th){ex=k;price=target;why="TARGET";break}}
-let ret=(dir==="LONG"?(price-entry)/entry:(entry-price)/entry)*100-opt.cost;
-out.push({symbol:s,direction:dir,signal:a[i].date,entryDate:a[en].date,exitDate:a[ex].date,entry:+entry.toFixed(2),stop:+stop.toFixed(2),target:+target.toFixed(2),exit:+price.toFixed(2),reason:why,netPct:+ret.toFixed(2),rMultiple:+((dir==="LONG"?(price-entry):(entry-price))/risk).toFixed(2),score:x.score});
-busy=ex;
+ let out=[],busy=-1,lastAllowed=-1;
+ for(let k=0;k<a.length;k++)if(a[k].date<=to)lastAllowed=k;
+ if(lastAllowed<0)return out;
+ for(let i=55;i<lastAllowed;i++){
+  if(a[i].date<from||a[i].date>to||i<=busy)continue;
+  let x=sig(a,i,{...opt,symbol:s});
+  if(!x||x.cat!=="CONFIRMED")continue;
+  let en=i+1;if(en>lastAllowed)continue;
+  let entry=a[en].open,dir=x.direction;
+  let signalRisk=dir==="LONG"?x.ltp-x.stop:x.stop-x.ltp;
+  signalRisk=Math.max(signalRisk,x.ltp*0.005);
+  if(!(signalRisk>0)||!Number.isFinite(signalRisk)||!(entry>0))continue;
+  let stop=dir==="LONG"?entry-signalRisk:entry+signalRisk;
+  let risk=dir==="LONG"?entry-stop:stop-entry;
+  if(!(risk>0)||!Number.isFinite(risk))continue;
+  let target=dir==="LONG"?entry+2*risk:entry-2*risk;
+  let ex=Math.min(lastAllowed,en+opt.hold-1),price=a[ex].close,why="TIME";
+  for(let k=en;k<=ex;k++){
+   let sh=dir==="LONG"?a[k].low<=stop:a[k].high>=stop;
+   let th=dir==="LONG"?a[k].high>=target:a[k].low<=target;
+   if(sh){ex=k;price=stop;why="STOP";break}
+   if(th){ex=k;price=target;why="TARGET";break}
+  }
+  let gross=(dir==="LONG"?(price-entry)/entry:(entry-price)/entry)*100;
+  out.push({symbol:s,direction:dir,signal:a[i].date,entryDate:a[en].date,exitDate:a[ex].date,entry:+entry.toFixed(2),stop:+stop.toFixed(2),target:+target.toFixed(2),exit:+price.toFixed(2),reason:why,netPct:+(gross-opt.cost).toFixed(3),rMultiple:+((dir==="LONG"?(price-entry):(entry-price))/risk).toFixed(2),score:x.score});
+  busy=ex;
+ }
+ return out;
 }
-return out;
+function stats(candidates,capital,risk,maxPositions=5){
+ let eq=capital,peak=capital,dd=0,w=0,gp=0,gl=0,accepted=[],active=[],closed=[],skipped=0;
+ let ts=[...candidates].sort((a,b)=>a.entryDate.localeCompare(b.entryDate)||(b.score||0)-(a.score||0)||a.symbol.localeCompare(b.symbol));
+ function realise(p){
+  eq+=p.pnl;closed.push(p);
+  if(p.pnl>0){w++;gp+=p.pnl}else gl+=Math.abs(p.pnl);
+  peak=Math.max(peak,eq);dd=Math.min(dd,(eq/peak-1)*100);
+ }
+ for(let t of ts){
+  let expired=active.filter(p=>p.exitDate<t.entryDate);
+  active=active.filter(p=>p.exitDate>=t.entryDate);
+  expired.sort((a,b)=>a.exitDate.localeCompare(b.exitDate)).forEach(realise);
+  if(active.length>=maxPositions){skipped++;continue}
+  let perShare=Math.max(.01,Math.abs(t.entry-t.stop)),riskBudget=eq*(risk/100);
+  let qty=Math.min(riskBudget/perShare,(eq*.20)/Math.max(.01,t.entry));
+  if(!(qty>0)||!Number.isFinite(qty))continue;
+  let p={...t,qty,pnl:qty*t.entry*t.netPct/100};
+  active.push(p);accepted.push(p);
+ }
+ active.sort((a,b)=>a.exitDate.localeCompare(b.exitDate)||a.entryDate.localeCompare(b.entryDate));
+ for(let p of active)realise(p);
+ return {n:closed.length,win:closed.length?w/closed.length*100:0,ret:(eq/capital-1)*100,dd,pf:gl?gp/gl:(gp>0?99:0),eq,skipped,accepted:closed};
 }
-function stats(candidates,capital,risk,maxPositions=5){let eq=capital,peak=capital,dd=0,w=0,gp=0,gl=0,accepted=[],active=[],closed=[],skipped=0;let ts=[...candidates].sort((a,b)=>a.entryDate.localeCompare(b.entryDate)||(b.score||0)-(a.score||0)||a.symbol.localeCompare(b.symbol));function realise(p){eq+=p.pnl;closed.push(p);if(p.pnl>0){w++;gp+=p.pnl}else gl+=Math.abs(p.pnl);peak=Math.max(peak,eq);dd=Math.min(dd,(eq/peak-1)*100)}for(let t of ts){let keep=[];for(let p of active){if(p.exitDate<t.entryDate)realise(p);else keep.push(p)}active=keep;if(active.length>=maxPositions){skipped++;continue}let perShare=Math.max(.01,Math.abs(t.entry-t.stop)),qty=Math.min((eq*risk/100)/perShare,(eq*.20)/Math.max(.01,t.entry));if(!(qty>0))continue;let p={...t,qty,pnl:qty*t.entry*t.netPct/100};active.push(p);accepted.push(p)}active.sort((a,b)=>a.exitDate.localeCompare(b.exitDate));for(let p of active)realise(p);return {n:closed.length,win:closed.length?w/closed.length*100:0,ret:(eq/capital-1)*100,dd,pf:gl?gp/gl:(gp>0?99:0),eq,skipped,accepted:closed}}
-$("runbt").onclick=async()=>{let errors=[];$("bterr").classList.add("hidden");$("btout").classList.add("hidden");$("runbt").disabled=true;try{if(!state.symbols.length)await universe();let from=$("from").value,to=$("to").value||new Date().toISOString().slice(0,10);if(from>=to)throw Error("End date must be after start date.");let syms=state.symbols.slice(0,+$("limit").value),warm=new Date(new Date(from).getTime()-120*86400000).toISOString().slice(0,10),all=[],done=0;$("btprogress").classList.remove("hidden");for(let i=0;i<syms.length;i+=2){await Promise.all(syms.slice(i,i+2).map(async s=>{try{let a=await history(s,warm,to);if(a.length>60)all.push({s,a})}catch(e){errors.push(s+": "+e.message)}}));done=Math.min(i+2,syms.length);$("btmsg").textContent=`Loading historical bars ${done}/${syms.length}`;$("btpct").textContent=Math.round(done/syms.length*60)+"%";$("btbar").style.width=(done/syms.length*60)+"%"}
-if(!all.length)throw Error("No usable historical prices downloaded. Try fewer symbols or a shorter period.");
-let benchmarkMap={};try{benchmarkMap=makeBenchmarkMap(await history("NIFTYBEES",new Date(new Date(from).getTime()-120*86400000).toISOString().slice(0,10),to))}catch(e){errors.push("NIFTYBEES benchmark unavailable: "+e.message)}let split=new Date(new Date(from).getTime()+(new Date(to)-new Date(from))*.7).toISOString().slice(0,10),hold=Math.min(20,Math.max(1,+$("hold").value)),cost=+$("cost").value,cap=+$("capital").value,risk=+$("risk").value,cands=$("tune").checked?[{lb:20,vm:1.3},{lb:20,vm:1.5},{lb:20,vm:1.8},{lb:30,vm:1.3},{lb:30,vm:1.5},{lb:30,vm:1.8}]:[{lb:+$("lb").value,vm:+$("btvol").value}],best=null,bestScore=-1e9,train=[];
-for(let c of cands){let t=all.flatMap(x=>simulate(x.a,x.s,{...c,hold,cost,turn:+$("turn").value,benchmarkMap},from,split)).sort((a,b)=>a.entryDate.localeCompare(b.entryDate)),m=stats(t,cap,risk,5);let score=(m.n>=30&&m.pf>1.05&&m.ret>0&&m.dd>-20)?(Math.log(Math.max(0.05,m.pf))*12+m.ret-0.8*Math.abs(m.dd)+Math.min(m.n,150)*0.03):-1e9;if(score>bestScore){bestScore=score;best=c;train=t}}
-let validTune=best!==null;if(!validTune)best=cands[0];let testFrom=$("tune").checked?new Date(new Date(split).getTime()+86400000).toISOString().slice(0,10):from;let rawTrades=all.flatMap(x=>simulate(x.a,x.s,{...best,hold,cost,turn:+$("turn").value,benchmarkMap},testFrom,to));let m=stats(rawTrades,cap,risk,5);state.trades=m.accepted;$("trades").textContent=m.n;$("win").textContent=f(m.win,1)+"%";$("ret").textContent=pc(m.ret);$("dd").textContent=f(m.dd,1)+"%";$("diag").innerHTML=[["Profit factor",f(m.pf)],["Ending equity","₹"+Math.round(m.eq).toLocaleString("en-IN")],["Symbols downloaded",all.length],["Download failures",errors.length],["Test period",testFrom+" to "+to],["Positions skipped",m.skipped],["Maximum simultaneous positions",5]].map(x=>`<div><small>${x[0]}</small><b>${x[1]}</b></div>`).join("");let tm=stats(train,cap,risk,5);$("tuneout").innerHTML=[["Optimisation status",validTune?"QUALIFIED — training gates passed":"NO VALID STRATEGY — baseline fallback"],["Parameters used",best.lb+" day / "+best.vm+"×"+(validTune?"":" (baseline)")],["Training trades",tm.n],["Training return",pc(tm.ret)],["Training profit factor",f(tm.pf)],["Training drawdown",f(tm.dd,1)+"%"],["Validation","Chronological 70/30 · max 5 positions"]].map(x=>`<div><small>${x[0]}</small><b>${x[1]}</b></div>`).join("")+"<p class='warning'>A baseline is used only to produce a diagnostic validation run when no candidate passes all training gates (at least 30 trades, profit factor above 1.05, positive return and drawdown better than -20%). Baseline results are not an optimised strategy. The test period is never used for tuning.</p>";
-$("tradetable").innerHTML=state.trades.length?`<table><thead><tr><th>Symbol</th><th>Direction</th><th>Signal</th><th>Entry</th><th>Exit</th><th>Entry ₹</th><th>Stop ₹</th><th>Exit ₹</th><th>Reason</th><th>Net %</th><th>R</th></tr></thead><tbody>${state.trades.map(t=>`<tr><td>${t.symbol}</td><td>${t.direction}</td><td>${t.signal}</td><td>${t.entryDate}</td><td>${t.exitDate}</td><td>${f(t.entry)}</td><td>${f(t.stop)}</td><td>${f(t.exit)}</td><td>${t.reason}</td><td>${pc(t.netPct)}</td><td>${f(t.rMultiple)}</td></tr>`).join("")}</tbody></table>`:'<div class="empty">No confirmed breakout trades in test period.</div>';$("btout").classList.remove("hidden");$("btpct").textContent="100%";$("btbar").style.width="100%";if(errors.length){$("bterr").classList.remove("hidden");$("bterr").textContent=errors.slice(0,15).join("\n")}}
-catch(e){$("bterr").classList.remove("hidden");$("bterr").textContent=e.message}finally{$("runbt").disabled=false}};
+function gateReport(m,minTrades,minPF){
+ return {trades:m.n,tradeGate:m.n>=minTrades,pfGate:m.pf>minPF,returnGate:m.ret>0,drawdownGate:m.dd>-20,passed:m.n>=minTrades&&m.pf>minPF&&m.ret>0&&m.dd>-20};
+}
+$("runbt").onclick=async()=>{
+ let errors=[];
+ $("bterr").classList.add("hidden");$("btout").classList.add("hidden");$("runbt").disabled=true;state.trades=[];
+ try{
+  if(!state.symbols.length)await universe();
+  let from=$("from").value,to=$("to").value||new Date().toISOString().slice(0,10);
+  if(!from||from>=to)throw Error("End date must be after start date.");
+  let syms=state.symbols.slice(0,+$("limit").value);
+  let warm=new Date(new Date(from).getTime()-130*86400000).toISOString().slice(0,10);
+  let all=[],done=0;$("btprogress").classList.remove("hidden");
+  for(let i=0;i<syms.length;i+=2){
+   await Promise.all(syms.slice(i,i+2).map(async s=>{
+    try{let a=await history(s,warm,to);if(a.length>60)all.push({s,a})}
+    catch(e){errors.push(s+": "+e.message)}
+   }));
+   done=Math.min(i+2,syms.length);$("btmsg").textContent="Loading historical bars "+done+"/"+syms.length;
+   $("btpct").textContent=Math.round(done/syms.length*55)+"%";$("btbar").style.width=(done/syms.length*55)+"%";
+   await new Promise(r=>setTimeout(r,180));
+  }
+  if(!all.length)throw Error("No usable historical prices downloaded. Try fewer symbols or a shorter period.");
+  let benchmarkMap={};
+  try{benchmarkMap=makeBenchmarkMap(await history("NIFTYBEES",warm,to))}
+  catch(e){errors.push("NIFTYBEES benchmark unavailable: "+e.message)}
+  let split=new Date(new Date(from).getTime()+(new Date(to)-new Date(from))*.70).toISOString().slice(0,10);
+  let testFrom=new Date(new Date(split).getTime()+86400000).toISOString().slice(0,10);
+  let hold=Math.min(20,Math.max(1,+$("hold").value)),cost=+$("cost").value,cap=+$("capital").value,risk=+$("risk").value;
+  if(!(cap>0&&risk>0&&risk<=5&&cost>=0))throw Error("Check capital, risk (0–5%) and transaction cost inputs.");
+  let optimise=$("tune").checked;
+  let candidates=optimise?[{lb:20,vm:1.3},{lb:20,vm:1.5},{lb:20,vm:1.8},{lb:30,vm:1.3},{lb:30,vm:1.5},{lb:30,vm:1.8}]:[{lb:+$("lb").value,vm:+$("btvol").value}];
+  let selected=null,selectedTrain=null,selectedStats=null,selectedScore=-Infinity;
+  for(let c of candidates){
+   let tr=all.flatMap(x=>simulate(x.a,x.s,{...c,hold,cost,turn:+$("turn").value,benchmarkMap},from,split))
+    .sort((a,b)=>a.entryDate.localeCompare(b.entryDate)||(b.score||0)-(a.score||0));
+   let tm=stats(tr,cap,risk,5),g=gateReport(tm,30,1.05);
+   if(!g.passed)continue;
+   let score=Math.log(Math.max(.05,tm.pf))*10+tm.ret-.7*Math.abs(tm.dd)+Math.min(tm.n,150)*.02;
+   if(score>selectedScore){selectedScore=score;selected=c;selectedTrain=tr;selectedStats=tm}
+  }
+  let trainingGate=!!selected;
+  if(!optimise){
+   let c=candidates[0];
+   selectedTrain=all.flatMap(x=>simulate(x.a,x.s,{...c,hold,cost,turn:+$("turn").value,benchmarkMap},from,split))
+    .sort((a,b)=>a.entryDate.localeCompare(b.entryDate)||(b.score||0)-(a.score||0));
+   selectedStats=stats(selectedTrain,cap,risk,5);selected=c;
+   trainingGate=gateReport(selectedStats,30,1.05).passed;
+  }
+  let testStats=stats([],cap,risk,5),testGate={passed:false,tradeGate:false,pfGate:false,returnGate:false,drawdownGate:false};
+  if(trainingGate&&selected){
+   let testTrades=all.flatMap(x=>simulate(x.a,x.s,{...selected,hold,cost,turn:+$("turn").value,benchmarkMap},testFrom,to))
+    .sort((a,b)=>a.entryDate.localeCompare(b.entryDate)||(b.score||0)-(a.score||0));
+   testStats=stats(testTrades,cap,risk,5);testGate=gateReport(testStats,20,1.0);state.trades=testStats.accepted;
+  }
+  $("trades").textContent=testStats.n;$("win").textContent=f(testStats.win,1)+"%";
+  $("ret").textContent=pc(testStats.ret);$("dd").textContent=f(testStats.dd,1)+"%";
+  $("diag").innerHTML=[
+   ["Training period",from+" to "+split],["Training trades",selectedStats?selectedStats.n:0],
+   ["Training profit factor",selectedStats?f(selectedStats.pf):"—"],["Training return",selectedStats?pc(selectedStats.ret):"—"],
+   ["Training drawdown",selectedStats?f(selectedStats.dd,1)+"%":"—"],["Test period",testFrom+" to "+to],
+   ["Test trades",testStats.n],["Positions skipped",testStats.skipped],["Maximum simultaneous positions",5]
+  ].map(x=>"<div><small>"+x[0]+"</small><b>"+x[1]+"</b></div>").join("");
+  let trainGate=selectedStats?gateReport(selectedStats,30,1.05):{passed:false};
+  let strictPassed=trainingGate&&testGate.passed;
+  let status=!trainingGate?(optimise?"No candidate passed strict training gates. No baseline fallback or test run was used.":"Manual strategy failed strict training gates. Out-of-sample validation was withheld."):(strictPassed?"STRICT VALIDATION PASSED":"STRICT VALIDATION FAILED — do not treat as validated");
+  let checks=[
+   ["Training sample ≥ 30",!!trainGate.tradeGate],["Training profit factor > 1.05",!!trainGate.pfGate],
+   ["Training return positive",!!trainGate.returnGate],["Training drawdown better than -20%",!!trainGate.drawdownGate],
+   ["Test sample ≥ 20",!!testGate.tradeGate],["Test profit factor > 1.00",!!testGate.pfGate],
+   ["Test return positive",!!testGate.returnGate],["Test drawdown better than -20%",!!testGate.drawdownGate]
+  ];
+  $("tuneout").innerHTML="<div><small>Optimisation mode</small><b>"+(optimise?"SEPARATE — training window only":"OFF — manual parameters")+"</b></div>"+
+   "<div><small>Parameter set</small><b>"+(selected?selected.lb+" day / "+selected.vm+"×":"None selected")+"</b></div>"+
+   "<div><small>Training eligibility</small><b>"+(trainingGate?"PASSED":"FAILED")+"</b></div>"+
+   "<div><small>Strict out-of-sample status</small><b>"+(strictPassed?"PASSED":"NOT VALIDATED")+"</b></div>"+
+   "<div class='gate-list'>"+checks.map(x=>"<div><small>"+x[0]+"</small><b>"+(x[1]?"PASS":"FAIL")+"</b></div>").join("")+"</div>"+
+   "<p class='warning'>"+status+" Optimisation uses only the first 70% chronologically; the later 30% is evaluated once and never used to choose parameters. Strict gates are research filters, not a promise of future profitability.</p>";
+  $("tradetable").innerHTML=state.trades.length?
+   "<table><thead><tr><th>Symbol</th><th>Direction</th><th>Signal</th><th>Entry</th><th>Exit</th><th>Entry ₹</th><th>Stop ₹</th><th>Exit ₹</th><th>Reason</th><th>Net %</th><th>R</th></tr></thead><tbody>"+
+   state.trades.map(t=>"<tr><td>"+t.symbol+"</td><td>"+t.direction+"</td><td>"+t.signal+"</td><td>"+t.entryDate+"</td><td>"+t.exitDate+"</td><td>"+f(t.entry)+"</td><td>"+f(t.stop)+"</td><td>"+f(t.exit)+"</td><td>"+t.reason+"</td><td>"+pc(t.netPct)+"</td><td>"+f(t.rMultiple)+"</td></tr>").join("")+
+   "</tbody></table>":"<div class='empty'>"+(trainingGate?"No confirmed breakout trades in the untouched test period.":"No test trades were run because strict training eligibility failed.")+"</div>";
+  $("csvtrades").disabled=!state.trades.length;$("btout").classList.remove("hidden");
+  $("btpct").textContent="100%";$("btbar").style.width="100%";
+  if(errors.length){$("bterr").classList.remove("hidden");$("bterr").textContent="Data-source issues (failed symbols omitted):\n"+errors.slice(0,20).join("\n")}
+ }catch(e){$("bterr").classList.remove("hidden");$("bterr").textContent=e.message}
+ finally{$("runbt").disabled=false}
+};
 $("csvtrades").onclick=()=>csv(state.trades,"FNO_Backtest_Trades.csv");$("reload").onclick=async()=>{state.cache={};try{await universe();alert("F&O universe refreshed")}catch(e){alert(e.message)}};
 (async()=>{let d=new Date();$("to").value=d.toISOString().slice(0,10);try{await universe()}catch(e){$("status").textContent="● DATA SOURCE ERROR";$("status").style.color="#ff788b";console.warn(e)}})();
