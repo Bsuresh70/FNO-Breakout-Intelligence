@@ -1,4 +1,4 @@
-const $=id=>document.getElementById(id), state={symbols:[],cache:{},signals:[],trades:[]};
+const $=id=>document.getElementById(id), state={symbols:[],cache:{},signals:[],trades:[],trainingTrades:[],testTrades:[],summary:[]};
 const api=async p=>{let r=await fetch("/api/market?"+new URLSearchParams(p)),j=await r.json();if(!r.ok)throw Error(j.error||"Data request failed");return j};
 const f=(x,n=2)=>Number.isFinite(+x)?(+x).toFixed(n):"—",pc=x=>(x>=0?"+":"")+f(x)+"%";
 function page(p){document.querySelectorAll(".page").forEach(x=>x.classList.toggle("active",x.id===p));document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("active",x.dataset.page===p));$("heading").textContent={dash:"Market overview",scan:"Live F&O scanner",test:"Backtesting laboratory",rules:"Signal methodology"}[p]}
@@ -123,7 +123,7 @@ function gateReport(m,minTrades,minPF){
 }
 $("runbt").onclick=async()=>{
  let errors=[];
- $("bterr").classList.add("hidden");$("btout").classList.add("hidden");$("runbt").disabled=true;state.trades=[];
+ $("bterr").classList.add("hidden");$("btout").classList.add("hidden");$("runbt").disabled=true;state.trades=[];state.trainingTrades=[];state.testTrades=[];state.summary=[];
  try{
   if(!state.symbols.length)await universe();
   let from=$("from").value,to=$("to").value||new Date().toISOString().slice(0,10);
@@ -171,7 +171,7 @@ $("runbt").onclick=async()=>{
   if(trainingGate&&selected){
    let testTrades=all.flatMap(x=>simulate(x.a,x.s,{...selected,hold,cost,turn:+$("turn").value,benchmarkMap},testFrom,to))
     .sort((a,b)=>a.entryDate.localeCompare(b.entryDate)||(b.score||0)-(a.score||0));
-   testStats=stats(testTrades,cap,risk,5);testGate=gateReport(testStats,20,1.0);state.trades=testStats.accepted;
+   testStats=stats(testTrades,cap,risk,5);testGate=gateReport(testStats,20,1.0);state.testTrades=testStats.accepted.map(t=>({...t,period:"TEST"}));
   }
   $("trades").textContent=testStats.n;$("win").textContent=f(testStats.win,1)+"%";
   $("ret").textContent=pc(testStats.ret);$("dd").textContent=f(testStats.dd,1)+"%";
@@ -182,7 +182,11 @@ $("runbt").onclick=async()=>{
    ["Test trades",testStats.n],["Positions skipped",testStats.skipped],["Maximum simultaneous positions",5]
   ].map(x=>"<div><small>"+x[0]+"</small><b>"+x[1]+"</b></div>").join("");
   let trainGate=selectedStats?gateReport(selectedStats,30,1.05):{passed:false};
+  state.trainingTrades=(selectedStats?.accepted||[]).map(t=>({...t,period:"TRAINING"}));
+  state.trades=[...state.trainingTrades,...state.testTrades].sort((a,b)=>a.entryDate.localeCompare(b.entryDate)||(a.period==="TRAINING"?-1:1));
   let strictPassed=trainingGate&&testGate.passed;
+  const summaryRow=(period,m,begin,end,params,validation)=>({period,start_date:begin,end_date:end,trades:m.n,win_rate_pct:+m.win.toFixed(2),net_return_pct:+m.ret.toFixed(2),max_drawdown_pct:+m.dd.toFixed(2),profit_factor:+m.pf.toFixed(3),ending_equity:+m.eq.toFixed(2),positions_skipped:m.skipped,parameters:params,validation_status:validation});
+  state.summary=[summaryRow("TRAINING",selectedStats||stats([],cap,risk,5),from,split,selected?(selected.lb+" day / "+selected.vm+"x"):"none",trainingGate?"PASS":"FAIL"),summaryRow("TEST",testStats,testFrom,to,selected?(selected.lb+" day / "+selected.vm+"x"):"none",strictPassed?"STRICT PASS":"NOT VALIDATED")];
   let status=!trainingGate?(optimise?"No candidate passed strict training gates. No baseline fallback or test run was used.":"Manual strategy failed strict training gates. Out-of-sample validation was withheld."):(strictPassed?"STRICT VALIDATION PASSED":"STRICT VALIDATION FAILED — do not treat as validated");
   let checks=[
    ["Training sample ≥ 30",!!trainGate.tradeGate],["Training profit factor > 1.05",!!trainGate.pfGate],
@@ -197,14 +201,14 @@ $("runbt").onclick=async()=>{
    "<div class='gate-list'>"+checks.map(x=>"<div><small>"+x[0]+"</small><b>"+(x[1]?"PASS":"FAIL")+"</b></div>").join("")+"</div>"+
    "<p class='warning'>"+status+" Optimisation uses only the first 70% chronologically; the later 30% is evaluated once and never used to choose parameters. Strict gates are research filters, not a promise of future profitability.</p>";
   $("tradetable").innerHTML=state.trades.length?
-   "<table><thead><tr><th>Symbol</th><th>Direction</th><th>Signal</th><th>Entry</th><th>Exit</th><th>Entry ₹</th><th>Stop ₹</th><th>Exit ₹</th><th>Reason</th><th>Net %</th><th>R</th></tr></thead><tbody>"+
-   state.trades.map(t=>"<tr><td>"+t.symbol+"</td><td>"+t.direction+"</td><td>"+t.signal+"</td><td>"+t.entryDate+"</td><td>"+t.exitDate+"</td><td>"+f(t.entry)+"</td><td>"+f(t.stop)+"</td><td>"+f(t.exit)+"</td><td>"+t.reason+"</td><td>"+pc(t.netPct)+"</td><td>"+f(t.rMultiple)+"</td></tr>").join("")+
+   "<table><thead><tr><th>Period</th><th>Symbol</th><th>Direction</th><th>Signal</th><th>Entry</th><th>Exit</th><th>Entry ₹</th><th>Stop ₹</th><th>Exit ₹</th><th>Reason</th><th>Net %</th><th>R</th></tr></thead><tbody>"+
+   state.trades.map(t=>"<tr><td>"+t.period+"</td><td>"+t.symbol+"</td><td>"+t.direction+"</td><td>"+t.signal+"</td><td>"+t.entryDate+"</td><td>"+t.exitDate+"</td><td>"+f(t.entry)+"</td><td>"+f(t.stop)+"</td><td>"+f(t.exit)+"</td><td>"+t.reason+"</td><td>"+pc(t.netPct)+"</td><td>"+f(t.rMultiple)+"</td></tr>").join("")+
    "</tbody></table>":"<div class='empty'>"+(trainingGate?"No confirmed breakout trades in the untouched test period.":"No test trades were run because strict training eligibility failed.")+"</div>";
-  $("csvtrades").disabled=!state.trades.length;$("btout").classList.remove("hidden");
+  $("csvtrades").disabled=!state.trades.length;$("csvsummary").disabled=!state.summary.length;$("btout").classList.remove("hidden");
   $("btpct").textContent="100%";$("btbar").style.width="100%";
   if(errors.length){$("bterr").classList.remove("hidden");$("bterr").textContent="Data-source issues (failed symbols omitted):\n"+errors.slice(0,20).join("\n")}
  }catch(e){$("bterr").classList.remove("hidden");$("bterr").textContent=e.message}
  finally{$("runbt").disabled=false}
 };
-$("csvtrades").onclick=()=>csv(state.trades,"FNO_Backtest_Trades.csv");$("reload").onclick=async()=>{state.cache={};try{await universe();alert("F&O universe refreshed")}catch(e){alert(e.message)}};
+$("csvtrades").onclick=()=>csv(state.trades,"FNO_Backtest_Training_and_Test_Trades.csv");$("csvsummary").onclick=()=>csv(state.summary,"FNO_Backtest_Performance_Summary.csv");$("reload").onclick=async()=>{state.cache={};try{await universe();alert("F&O universe refreshed")}catch(e){alert(e.message)}};
 (async()=>{let d=new Date();$("to").value=d.toISOString().slice(0,10);try{await universe()}catch(e){$("status").textContent="● DATA SOURCE ERROR";$("status").style.color="#ff788b";console.warn(e)}})();
