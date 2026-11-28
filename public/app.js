@@ -13,7 +13,7 @@ let c=a.map(x=>x.close),e20=ema(c,20),e50=ema(c,50),rr=rsi(c),prior=a.slice(i-lb
 let res=Math.max(...prior.map(x=>x.high)),sup=Math.min(...prior.map(x=>x.low));
 let base=a.slice(i-20,i).reduce((s,x)=>s+x.volume,0)/20,vr=base?a[i].volume/base:0;
 let turn=a.slice(i-20,i).reduce((s,x)=>s+x.close*x.volume,0)/20/1e7,r=rr[i];
-let ret20=(c[i]/c[i-20]-1)*100,distUp=(c[i]/res-1)*100,distDown=(sup/c[i]-1)*100;
+let ret20=(c[i]/c[i-20]-1)*100,distUp=(c[i]/res-1)*100,distDown=(c[i]/sup-1)*100;
 if(turn<(opt.turn||0))return null;
 let direction="",cat="",dist=0,ret=ret20,level=0;
 if(c[i]>res&&vr>=vm&&c[i]>e20[i]&&e20[i]>e50[i]&&r>=50&&r<=75&&ret20>0){direction="LONG";cat="CONFIRMED";dist=distUp;level=res}
