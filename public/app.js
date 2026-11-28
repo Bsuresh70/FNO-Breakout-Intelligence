@@ -192,7 +192,7 @@ $("runbt").onclick=async()=>{
   let strictPassed=trainingGate&&testGate.passed;
   const summaryRow=(period,m,begin,end,params,validation)=>({period,start_date:begin,end_date:end,trades:m.n,win_rate_pct:+m.win.toFixed(2),net_return_pct:+m.ret.toFixed(2),max_drawdown_pct:+m.dd.toFixed(2),profit_factor:+m.pf.toFixed(3),ending_equity:+m.eq.toFixed(2),positions_skipped:m.skipped,parameters:params,validation_status:validation});
   state.summary=[summaryRow("TRAINING",selectedStats||stats([],cap,risk,5),from,split,selected?(selected.lb+" day / "+selected.vm+"x"):"none",trainingGate?"PASS":"FAIL"),summaryRow("TEST",testStats,testFrom,to,selected?(selected.lb+" day / "+selected.vm+"x"):"none",strictPassed?"STRICT PASS":"NOT VALIDATED")];
-  let status=!trainingGate?(optimise?"No candidate passed strict training gates. No baseline fallback or test run was used.":"Manual strategy failed strict training gates. Out-of-sample validation was withheld."):(strictPassed?"STRICT VALIDATION PASSED":"STRICT VALIDATION FAILED — do not treat as validated");
+  let status=!trainingGate?(optimise?"No candidate passed strict training gates. The best training-only candidate is shown for diagnostics; no test run was performed.":"Manual strategy failed strict training gates. Out-of-sample validation was withheld."):(strictPassed?"STRICT VALIDATION PASSED":"STRICT VALIDATION FAILED — do not treat as validated");
   let checks=[
    ["Training sample ≥ 30",!!trainGate.tradeGate],["Training profit factor > 1.05",!!trainGate.pfGate],
    ["Training return positive",!!trainGate.returnGate],["Training drawdown better than -20%",!!trainGate.drawdownGate],
@@ -208,7 +208,7 @@ $("runbt").onclick=async()=>{
   $("tradetable").innerHTML=state.trades.length?
    "<table><thead><tr><th>Period</th><th>Symbol</th><th>Direction</th><th>Signal</th><th>Entry</th><th>Exit</th><th>Entry ₹</th><th>Stop ₹</th><th>Exit ₹</th><th>Reason</th><th>Net %</th><th>R</th></tr></thead><tbody>"+
    state.trades.map(t=>"<tr><td>"+t.period+"</td><td>"+t.symbol+"</td><td>"+t.direction+"</td><td>"+t.signal+"</td><td>"+t.entryDate+"</td><td>"+t.exitDate+"</td><td>"+f(t.entry)+"</td><td>"+f(t.stop)+"</td><td>"+f(t.exit)+"</td><td>"+t.reason+"</td><td>"+pc(t.netPct)+"</td><td>"+f(t.rMultiple)+"</td></tr>").join("")+
-   "</tbody></table>":"<div class='empty'>"+(trainingGate?"No confirmed breakout trades in the untouched test period.":"No test trades were run because strict training eligibility failed.")+"</div>";
+   "</tbody></table>":"<div class='empty'>"+(trainingGate?"No accepted trades were generated in either period.":"No accepted training trades; strict validation withheld the test run.")+"</div>";
   $("csvtrades").disabled=!state.trades.length;$("csvsummary").disabled=!state.summary.length;$("btout").classList.remove("hidden");
   $("btpct").textContent="100%";$("btbar").style.width="100%";
   if(errors.length){$("bterr").classList.remove("hidden");$("bterr").textContent="Data-source issues (failed symbols omitted):\n"+errors.slice(0,20).join("\n")}
