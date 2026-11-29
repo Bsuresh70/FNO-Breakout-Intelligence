@@ -30,10 +30,26 @@ async function getHistory(symbol,from,to){
  }
  throw Error("All free Yahoo price endpoints failed for "+symbol+". "+failures.join("; "));
 }
+
+async function getGiftNifty(){
+ const token=process.env.UPSTOX_ACCESS_TOKEN;
+ if(!token)return {available:false,reason:"UPSTOX_ACCESS_TOKEN not configured",source:"Upstox"};
+ const key="GLOBAL_INDEX|SGX NIFTY";
+ const url="https://api.upstox.com/v2/market-quote/quotes?instrument_key="+encodeURIComponent(key);
+ const r=await fetch(url,{headers:{Authorization:"Bearer "+token,Accept:"application/json"}});
+ if(!r.ok)throw Error("Upstox GIFT Nifty quote HTTP "+r.status);
+ const j=await r.json(),data=j.data||{},q=Object.values(data)[0];
+ if(!q)throw Error("GIFT Nifty quote missing from Upstox response");
+ const o=q.ohlc||{},ltp=Number(q.last_price),prev=Number(o.close);
+ if(!Number.isFinite(ltp)||!Number.isFinite(prev)||prev<=0)throw Error("GIFT Nifty LTP/previous close unavailable");
+ return {available:true,ltp,previousClose:prev,change:ltp-prev,changePct:(ltp/prev-1)*100,timestamp:q.last_trade_time||q.timestamp||null,source:"Upstox",latency:"Provider-reported global-index feed latency may be about 120 seconds"};
+}
+
 export const handler = async (event) => {
   const q = event.queryStringParameters || {};
   try {
     if (q.type === "universe") return reply(200, await getUniverse());
+    if (q.type === "gift") return reply(200, await getGiftNifty());
     if (q.type === "history") {
       if (!q.from || !q.to) return reply(400, {error:"from and to dates are required"});
       return reply(200, {rows: await getHistory((q.symbol || "").toUpperCase(), q.from, q.to)});
