@@ -16,3 +16,8 @@
   from = "/api/ai-news"
   to = "/.netlify/functions/ai-news"
   status = 200
+
+[[redirects]]
+  from = "/api/institutional"
+  to = "/.netlify/functions/institutional"
+  status = 200
