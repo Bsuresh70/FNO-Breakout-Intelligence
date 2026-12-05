@@ -28,7 +28,10 @@ let direction="",cat="",dist=0,ret=ret20,level=0;
 let tr=atr(a,i),bar=a[i],span=Math.max(0.000001,bar.high-bar.low),closePos=(bar.close-bar.low)/span,extension=Math.abs(c[i]-e20[i])/Math.max(tr,0.000001),strength=adx(a,i),bm=opt.benchmarkMap?.[a[i].date],rs20=bm?ret20-bm.ret20:null,rs10=bm&&Number.isFinite(bm.ret10)?ret10-bm.ret10:null,marketUp=bm?bm.up:null;
 let last10=a.slice(i-9,i+1),positiveDays10=last10.filter((x,k)=>k>0&&x.close>last10[k-1].close).length,avgVol10=last10.reduce((v,x)=>v+x.volume,0)/10,prev10=a.slice(i-19,i-9),avgVolPrev10=prev10.reduce((v,x)=>v+x.volume,0)/10,volTrend10=avgVolPrev10?avgVol10/avgVolPrev10:0,high10=Math.max(...last10.map(x=>x.high)),low10=Math.min(...last10.map(x=>x.low)),rangePos10=high10>low10?(c[i]-low10)/(high10-low10):0;
 let longBreak=c[i]>res+0.10*tr,shortBreak=c[i]<sup-0.10*tr;
-if(longBreak&&vr>=vm&&c[i]>e20[i]&&e20[i]>e50[i]&&r>=54&&r<=72&&ret20>0&&ret10>0&&positiveDays10>=5&&closePos>=0.65&&extension<=2.5&&strength>=18&&(rs20===null||rs20>0)&&(rs10===null||rs10>0)&&(marketUp===null||marketUp)){direction="LONG";cat="CONFIRMED";dist=distUp;level=res}
+let mc=macdCalc(c,i),flow=flowIndicators(a,i),st=supertrendState(a,i),atrPct=tr/c[i]*100,atrBase=a.slice(i-20,i).map((_,k)=>atr(a,i-20+k)).filter(Number.isFinite),atrExpansion=atrBase.length?tr>(atrBase.reduce((s,v)=>s+v,0)/atrBase.length):false;
+let indicatorChecks={macd:mc.hist>0&&mc.hist>mc.prevHist,supertrend:st.bull,cmf:flow.cmf>0,mfi:flow.mfi>50,bollinger:flow.bbPercent>.8&&flow.bbPercent<1.15,obv:flow.obvRising,atrExpansion,closeStrength:closePos>=.65,relativeStrength:rs20===null||rs20>0};
+let indicatorCount=Object.values(indicatorChecks).filter(Boolean).length;
+if(longBreak&&indicatorCount>=5&&indicatorChecks.macd&&indicatorChecks.supertrend&&vr>=vm&&c[i]>e20[i]&&e20[i]>e50[i]&&r>=54&&r<=72&&ret20>0&&ret10>0&&positiveDays10>=5&&closePos>=0.65&&extension<=2.5&&strength>=18&&(rs20===null||rs20>0)&&(rs10===null||rs10>0)&&(marketUp===null||marketUp)){direction="LONG";cat="CONFIRMED";dist=distUp;level=res}
 else if(distUp>=-3&&distUp<=0&&c[i]>e20[i]&&r>=48&&ret20>0&&ret10>0){direction="LONG";cat="NEAR";dist=distUp;level=res}
 else if(distUp>=-8&&distUp< -3&&c[i]>e20[i]&&r>=50&&ret20>0&&ret10>0){direction="LONG";cat="EARLY";dist=distUp;level=res}
 if(!direction)return null;
@@ -39,7 +42,7 @@ let volScore=vr>=2.5?15:vr>=vm?12:vr>=1.1?6:0;
 let momentumScore=(r>=55&&r<=68)?15:9;
 let regimeScore=bm?(bm.up?10:0):5;
 let strengthScore=strength>=25?5:strength>=20?4:2;
-let score=Math.min(100,trendScore+rsScore+breakoutScore+volScore+momentumScore+regimeScore+strengthScore);
+let score=Math.min(100,trendScore+rsScore+breakoutScore+volScore+momentumScore+regimeScore+strengthScore+Math.round(indicatorCount/9*8));
 let recent=a.slice(i-10,i),entry=c[i],range=1.5*tr,stop,target,risk;
 if(direction==="LONG"){let swing=Math.min(...recent.map(x=>x.low));stop=Math.min(entry*.995,Math.max(swing,entry-range));risk=Math.max(entry-stop,entry*.005);stop=entry-risk;target=entry+2*risk}
 
