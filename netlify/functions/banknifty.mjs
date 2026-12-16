@@ -37,8 +37,7 @@ function unzipFirstCsv(buffer) {
   throw new Error("No CSV entry found in NSE UDiFF ZIP");
 }
 function parseCsv(text) {
-  const lines = text.replace(/^\uFEFF/,"").trim().split(/\r?
-/);
+  const lines = text.replace(/^\uFEFF/,"").trim().split(/\r?\n/);
   if (lines.length < 2) return [];
   const parse = line => {
     const out=[]; let value="", quoted=false;
