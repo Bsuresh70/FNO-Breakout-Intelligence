@@ -166,7 +166,7 @@ function walkForward(all,dates,optBase,paramSets,capital,risk,maxPositions=5){
  // own past-only training window; each OOS window is simulated independently.
  const minTrain=60,testSize=20,folds=[],oos=[];
  if(dates.length<minTrain+testSize)return {folds,oos,aggregate:stats([],capital,risk,maxPositions),reason:"Need at least 80 trading sessions for walk-forward validation."};
- for(let testStart=minTrain;testStart<dates.length;testStart+=testSize){
+ for(let testStart=minTrain;testStart+testSize<=dates.length;testStart+=testSize){
   const trainFrom=dates[0],trainTo=dates[testStart-1],testFrom=dates[testStart],testTo=dates[Math.min(dates.length-1,testStart+testSize-1)];
   let best=null,bestScore=-Infinity,bestTrainStats=null;
   for(const p of paramSets){
