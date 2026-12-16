@@ -74,3 +74,13 @@ Google Sheets is deliberately not connected until you share the destination shee
 - Current F&O membership is still applied to historical data; survivorship bias remains.
 - Daily OHLCV backtests do not model historical F&O membership, historical news, futures open interest, option-chain PCR, corporate actions comprehensively, market impact or exact brokerage fills.
 - Do not interpret a positive backtest or AI-news label as a promise of future returns. Signals remain manual research candidates.
+
+## Repeated walk-forward validation (V2.1)
+The backtest now also runs expanding-window walk-forward validation when at least 80 trading sessions are available:
+- First 60 trading sessions form the initial training window.
+- Each subsequent complete 20-session window is a separate, non-overlapping out-of-sample fold.
+- The six candidate parameter combinations are re-evaluated using only data available before each fold; the best training score is selected for that fold.
+- Signals, entries and exits are constrained to each fold's date window; trades do not carry across fold boundaries.
+- Fold-level and aggregate out-of-sample results are included in the performance summary export. The dashboard headline metrics show the aggregate repeated OOS result when folds are available.
+- Incomplete final windows are excluded. A period shorter than 80 trading sessions cannot produce a walk-forward result.
+This is expanding-window validation, not a full rolling-window test. Historical universe survivorship, unavailable historical news/institutional positioning, daily-bar fill assumptions and other data limitations remain. Treat results as research, not a forecast or guarantee.
