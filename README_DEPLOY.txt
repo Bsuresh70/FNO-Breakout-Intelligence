@@ -1,4 +1,4 @@
-# F&O Breakout Intelligence V1.4
+# F&O Breakout Intelligence V2.1 (development branch)
 ## Browser-only deployment
 1. Create a GitHub repository using Chrome.
 2. Upload all extracted files and folders, preserving `public/`, `netlify/functions/`, and `netlify.toml`.
@@ -58,3 +58,19 @@ Google Sheets is deliberately not connected until you share the destination shee
 - Manual-parameter mode is also subject to training and out-of-sample gates.
 - Stop distance is carried from signal-day structure/ATR to the next-session open; target is recalculated at 2R from the simulated entry. Stop is assumed first if stop and target touch on the same daily candle.
 - Validation is a research filter, not a guarantee. Small samples fail closed; do not repeatedly tune against the same test window.
+
+
+## V2.1 development changes
+- Scanner excludes the current NSE session's daily candle until 15:35 India time. This avoids treating an incomplete daily bar as a confirmed breakout when the scan is run during market hours.
+- Recommended main scan time: after 15:45 IST, once the daily bar and public data feed have had time to settle. Pre-market review is for context only; it is not a substitute for the completed-candle scan.
+- Backtest date range defaults to the most recent six calendar months. The existing chronological 70/30 training/test gate remains in force; this is not yet a repeated rolling walk-forward test.
+- Interface and cache-busting version updated to V2.1.0.
+- Development is isolated on branch v2.1-development; main remains unchanged.
+
+## V2.1 validation still required before release
+- Run browser-level smoke tests against the deployed Netlify preview and verify NSE/Yahoo response behaviour.
+- Run the six-month training/test backtest across the full current F&O universe and retain the exported trade log and summary.
+- Add repeated walk-forward folds and report fold-by-fold stability before describing the strategy as walk-forward validated.
+- Current F&O membership is still applied to historical data; survivorship bias remains.
+- Daily OHLCV backtests do not model historical F&O membership, historical news, futures open interest, option-chain PCR, corporate actions comprehensively, market impact or exact brokerage fills.
+- Do not interpret a positive backtest or AI-news label as a promise of future returns. Signals remain manual research candidates.
