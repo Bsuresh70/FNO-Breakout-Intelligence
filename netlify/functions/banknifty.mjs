@@ -82,7 +82,7 @@ function nearestContract(rows, symbol, day) {
   contracts.sort((a,b)=>a.expiry.localeCompare(b.expiry));
   return contracts[0];
 }
-function buildup(prev, cur) {
+function contractForExpiry(rows, symbol, expiry) {\n  return rows.find(x=>x.symbol===symbol && (x.instrument==="FUTIDX"||x.instrument==="FUTSTK") && x.expiry===expiry && x.close>0 && x.oi!==null) || null;\n}\nfunction buildup(prev, cur) {
   if(!prev || !cur || !(prev.close>0) || !(prev.oi>0)) return "INSUFFICIENT_HISTORY";
   const p=(cur.close/prev.close-1)*100, o=(cur.oi/prev.oi-1)*100;
   if(p>0.15 && o>0.5)return "LONG_BUILDUP";
@@ -113,7 +113,7 @@ async function run() {
   const [bankIndex,niftyIndex]=await Promise.all([indexHistory("^NSEBANK",iso(from),to),indexHistory("^NSEI",iso(from),to)]);
   const rs=relativeStrength(bankIndex,niftyIndex);
   const days=[];
-  for(let offset=1;offset<=12 && days.length<8;offset++){
+  for(let offset=0;offset<=12 && days.length<8;offset++){
     const d=new Date(now); d.setDate(d.getDate()-offset);
     if(d.getDay()===0 || d.getDay()===6)continue;
     try { const rows=await fetchDay(d); if(rows.length)days.push({date:iso(d),rows}); }
@@ -122,7 +122,7 @@ async function run() {
   days.sort((a,b)=>a.date.localeCompare(b.date));
   const bankFutures=days.map(d=>({date:d.date,contract:nearestContract(d.rows,"BANKNIFTY",new Date(d.date+"T00:00:00Z"))})).filter(x=>x.contract);
   const latest=bankFutures.at(-1), previous=bankFutures.at(-2);
-  const bankNow=latest?.contract||null, bankPrev=previous?.contract||null;
+  const bankNow=latest?.contract||null, bankPrev=(latest && previous && bankNow)?contractForExpiry(previous.rows,"BANKNIFTY",bankNow.expiry):null;
   const bankResult=bankNow?{
     date:latest.date,expiry:bankNow.expiry,open:bankNow.open,high:bankNow.high,low:bankNow.low,close:bankNow.close,
     settlement:bankNow.settle,openInterest:bankNow.oi,oiChange:bankNow.oiChange,volume:bankNow.volume,
@@ -133,7 +133,7 @@ async function run() {
   const basket=latest?BANKS.map(symbol=>nearestContract(latest.rows,symbol,new Date(latest.date+"T00:00:00Z"))).filter(Boolean):[];
   const prevRows=previous?.rows||[];
   const bankBasket=basket.map(cur=>{
-    const prev=nearestContract(prevRows,cur.symbol,new Date(previous.date+"T00:00:00Z"));
+    const prev=contractForExpiry(prevRows,cur.symbol,cur.expiry);
     return {symbol:cur.symbol,expiry:cur.expiry,close:cur.close,openInterest:cur.oi,oiChange:cur.oiChange,priceChangePct:prev?.close>0?+((cur.close/prev.close-1)*100).toFixed(2):null,oiChangePct:prev?.oi>0?+((cur.oi/prev.oi-1)*100).toFixed(2):null,buildup:buildup(prev,cur),notionalOiCr:cur.lot?+(cur.oi*cur.lot*cur.close/1e7).toFixed(2):null};
   });
   const coverage=bankBasket.length, sumNotional=bankBasket.reduce((s,x)=>s+(x.notionalOiCr||0),0);
