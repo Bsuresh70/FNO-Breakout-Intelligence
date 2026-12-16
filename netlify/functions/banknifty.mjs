@@ -37,7 +37,8 @@ function unzipFirstCsv(buffer) {
   throw new Error("No CSV entry found in NSE UDiFF ZIP");
 }
 function parseCsv(text) {
-  const lines = text.replace(/^\uFEFF/,"").trim().split(/\r?\n/);
+  const lines = text.replace(/^\uFEFF/,"").trim().split(/\r?
+/);
   if (lines.length < 2) return [];
   const parse = line => {
     const out=[]; let value="", quoted=false;
@@ -82,7 +83,10 @@ function nearestContract(rows, symbol, day) {
   contracts.sort((a,b)=>a.expiry.localeCompare(b.expiry));
   return contracts[0];
 }
-function contractForExpiry(rows, symbol, expiry) {\n  return rows.find(x=>x.symbol===symbol && (x.instrument==="FUTIDX"||x.instrument==="FUTSTK") && x.expiry===expiry && x.close>0 && x.oi!==null) || null;\n}\nfunction buildup(prev, cur) {
+function contractForExpiry(rows, symbol, expiry) {
+  return rows.find(x=>x.symbol===symbol && (x.instrument==="FUTIDX"||x.instrument==="FUTSTK") && x.expiry===expiry && x.close>0 && x.oi!==null) || null;
+}
+function buildup(prev, cur) {
   if(!prev || !cur || !(prev.close>0) || !(prev.oi>0)) return "INSUFFICIENT_HISTORY";
   const p=(cur.close/prev.close-1)*100, o=(cur.oi/prev.oi-1)*100;
   if(p>0.15 && o>0.5)return "LONG_BUILDUP";
