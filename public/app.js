@@ -297,6 +297,13 @@ $("runbt").onclick=async()=>{
    "<div><small>Strict out-of-sample status</small><b>"+(strictPassed?"PASSED":"NOT VALIDATED")+"</b></div>"+
    "<div class='gate-list'>"+checks.map(x=>"<div><small>"+x[0]+"</small><b>"+(x[1]?"PASS":"FAIL")+"</b></div>").join("")+"</div>"+
    "<p class='warning'>"+status+" Optimisation uses only the first 70% chronologically; the later 30% is evaluated once and never used to choose parameters. Strict gates are research filters, not a promise of future profitability.</p>";
+  if(wf.folds.length){
+   $("tuneout").innerHTML+="<p><b>Repeated walk-forward:</b> "+wf.folds.length+" complete expanding-window folds (60-session initial training; 20-session OOS windows). Each fold is tuned only on prior data. Aggregate OOS: "+wf.aggregate.n+" trades · PF "+f(wf.aggregate.pf)+" · return "+pc(wf.aggregate.ret)+" · drawdown "+f(wf.aggregate.dd,1)+"%.</p>";
+  }else{
+   $("tuneout").innerHTML+="<p class='warning'>Walk-forward validation unavailable: "+wf.reason+"</p>";
+  }
+  state.trades.sort((a,b)=>a.entryDate.localeCompare(b.entryDate)||(a.period||"").localeCompare(b.period||""));
+
   $("tradetable").innerHTML=state.trades.length?
    "<table><thead><tr><th>Period</th><th>Symbol</th><th>Direction</th><th>Signal</th><th>Entry</th><th>Exit</th><th>Entry ₹</th><th>Stop ₹</th><th>Exit ₹</th><th>Reason</th><th>Net %</th><th>R</th></tr></thead><tbody>"+
    state.trades.map(t=>"<tr><td>"+t.period+"</td><td>"+t.symbol+"</td><td>"+t.direction+"</td><td>"+t.signal+"</td><td>"+t.entryDate+"</td><td>"+t.exitDate+"</td><td>"+f(t.entry)+"</td><td>"+f(t.stop)+"</td><td>"+f(t.exit)+"</td><td>"+t.reason+"</td><td>"+pc(t.netPct)+"</td><td>"+f(t.rMultiple)+"</td></tr>").join("")+
