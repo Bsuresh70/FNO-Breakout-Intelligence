@@ -160,6 +160,33 @@ function stats(candidates,capital,risk,maxPositions=5){
  for(let p of active)realise(p);
  return {n:closed.length,win:closed.length?w/closed.length*100:0,ret:(eq/capital-1)*100,dd,pf:gl?gp/gl:(gp>0?99:0),eq,skipped,accepted:closed};
 }
+function walkForward(all,dates,optBase,paramSets,capital,risk,maxPositions=5){
+ // Expanding-window walk-forward: minimum 60 trading sessions for training,
+ // then non-overlapping 20-session OOS windows. Each fold is tuned on its
+ // own past-only training window; each OOS window is simulated independently.
+ const minTrain=60,testSize=20,folds=[],oos=[];
+ if(dates.length<minTrain+testSize)return {folds,oos,aggregate:stats([],capital,risk,maxPositions),reason:"Need at least 80 trading sessions for walk-forward validation."};
+ for(let testStart=minTrain;testStart<dates.length;testStart+=testSize){
+  const trainFrom=dates[0],trainTo=dates[testStart-1],testFrom=dates[testStart],testTo=dates[Math.min(dates.length-1,testStart+testSize-1)];
+  let best=null,bestScore=-Infinity,bestTrainStats=null;
+  for(const p of paramSets){
+   const tr=all.flatMap(x=>simulate(x.a,x.s,{...optBase,...p},trainFrom,trainTo));
+   const m=stats(tr,capital,risk,maxPositions);
+   const score=Math.log(Math.max(.05,m.pf))*10+m.ret-.7*Math.abs(m.dd)+Math.min(m.n,150)*.02;
+   if(score>bestScore){bestScore=score;best=p;bestTrainStats=m;}
+  }
+  if(!best)continue;
+  // Include only signals on/after the OOS start; exits are capped at OOS end
+  // by simulate(), so no position or P&L crosses a fold boundary.
+  const trades=all.flatMap(x=>simulate(x.a,x.s,{...optBase,...best},testFrom,testTo));
+  const m=stats(trades,capital,risk,maxPositions);
+  const foldNo=folds.length+1;
+  folds.push({fold:foldNo,trainFrom,trainTo,testFrom,testTo,parameters:best,train:bestTrainStats,test:m});
+  oos.push(...m.accepted.map(t=>({...t,period:"WF OOS F"+foldNo})));
+ }
+ const aggregate=stats(oos,capital,risk,maxPositions);
+ return {folds,oos:aggregate.accepted,aggregate,reason:folds.length?"":"No complete walk-forward folds could be formed."};
+}
 function gateReport(m,minTrades,minPF){
  return {trades:m.n,tradeGate:m.n>=minTrades,pfGate:m.pf>minPF,returnGate:m.ret>0,drawdownGate:m.dd>-20,passed:m.n>=minTrades&&m.pf>minPF&&m.ret>0&&m.dd>-20};
 }
@@ -234,6 +261,29 @@ $("runbt").onclick=async()=>{
   let strictPassed=trainingGate&&testGate.passed;
   const summaryRow=(period,m,begin,end,params,validation)=>({period,start_date:begin,end_date:end,trades:m.n,win_rate_pct:+m.win.toFixed(2),net_return_pct:+m.ret.toFixed(2),max_drawdown_pct:+m.dd.toFixed(2),profit_factor:+m.pf.toFixed(3),ending_equity:+m.eq.toFixed(2),positions_skipped:m.skipped,parameters:params,validation_status:validation});
   state.summary=[summaryRow("TRAINING",selectedStats||stats([],cap,risk,5),from,split,selected?(selected.lb+" day / "+selected.vm+"x"):"none",trainingGate?"PASS":"FAIL"),summaryRow("TEST",testStats,testFrom,to,selected?(selected.lb+" day / "+selected.vm+"x"):"none",strictPassed?"STRICT PASS":"NOT VALIDATED")];
+  // Additional genuine expanding-window walk-forward validation. Parameters
+  // are re-selected independently in every fold using only that fold's past.
+  const tradingDates=[...new Set(all.flatMap(x=>x.a.filter(b=>b.date>=from&&b.date<=to).map(b=>b.date)))].sort();
+  const wf=walkForward(all,tradingDates,{hold,cost,turn:+$("turn").value,benchmarkMap},candidates,cap,risk,5);
+  state.walkForward=wf;
+  if(wf.folds.length){
+   state.summary.push(...wf.folds.map(z=>summaryRow("WF FOLD "+z.fold,z.test,z.testFrom,z.testTo,z.parameters.lb+" day / "+z.parameters.vm+"x","OOS FOLD")));
+   state.summary.push(summaryRow("WF AGGREGATE OOS",wf.aggregate, wf.folds[0].testFrom,wf.folds[wf.folds.length-1].testTo,"Per-fold tuned","REPEATED OOS"));
+   const existingKeys=new Set(state.trades.map(t=>t.symbol+"|"+t.signal+"|"+t.entryDate));
+   const wfUnique=wf.oos.filter(t=>!existingKeys.has(t.symbol+"|"+t.signal+"|"+t.entryDate));
+   state.trades.push(...wfUnique);
+   $("trades").textContent=wf.aggregate.n;$("win").textContent=f(wf.aggregate.win,1)+"%";
+   $("ret").textContent=pc(wf.aggregate.ret);$("dd").textContent=f(wf.aggregate.dd,1)+"%";
+   $("diag").innerHTML+="<div><small>Walk-forward folds</small><b>"+wf.folds.length+"</b></div>"+
+    "<div><small>Walk-forward OOS trades</small><b>"+wf.aggregate.n+"</b></div>"+
+    "<div><small>Walk-forward OOS return</small><b>"+pc(wf.aggregate.ret)+"</b></div>"+
+    "<div><small>Walk-forward OOS profit factor</small><b>"+f(wf.aggregate.pf)+"</b></div>"+
+    "<div><small>Walk-forward OOS drawdown</small><b>"+f(wf.aggregate.dd,1)+"%</b></div>";
+   $("tuneout").innerHTML+="<p><b>Repeated walk-forward:</b> "+wf.folds.length+" expanding training folds with non-overlapping 20-session out-of-sample windows. Parameters are re-selected using past data only in each fold. Aggregate OOS PF "+f(wf.aggregate.pf)+", return "+pc(wf.aggregate.ret)+", drawdown "+f(wf.aggregate.dd,1)+"%. This is historical research, not a guarantee.</p>";
+  }else{
+   $("tuneout").innerHTML+="<p class='warning'>Walk-forward validation unavailable: "+wf.reason+"</p>";
+  }
+
   let status=!trainingGate?(optimise?"No candidate passed strict training gates. The best training-only candidate is shown for diagnostics; no test run was performed.":"Manual strategy failed strict training gates. Out-of-sample validation was withheld."):(strictPassed?"STRICT VALIDATION PASSED":"STRICT VALIDATION FAILED — do not treat as validated");
   let checks=[
    ["Training sample ≥ 30",!!trainGate.tradeGate],["Training profit factor > 1.05",!!trainGate.pfGate],
