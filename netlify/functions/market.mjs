@@ -101,7 +101,7 @@ async function getStockFutures(symbols){
  for(const c of contracts){
   const q=byKey.get(c.instrumentKey)||quotes.find(x=>x.instrument_token===c.instrumentKey||x.symbol===c.tradingSymbol);
   if(!q)continue;
-  const ltp=Number(q.last_price),oi=Number(q.oi),prevOi=Number(q.previous_oi);
+  const ltp=q.last_price==null?NaN:Number(q.last_price),oi=q.oi==null?NaN:Number(q.oi),prevOi=q.previous_oi==null?NaN:Number(q.previous_oi);
   const ohlc=q.ohlc||{},previousClose=Number(q.prev_close_price)||Number(ohlc.close);
   const row={symbol:c.symbol,tradingSymbol:c.tradingSymbol,expiry:c.expiry,instrumentKey:c.instrumentKey,lotSize:c.lotSize,ltp:Number.isFinite(ltp)?ltp:null,previousClose:Number.isFinite(previousClose)?previousClose:null,changePct:Number.isFinite(ltp)&&Number.isFinite(previousClose)&&previousClose>0?(ltp/previousClose-1)*100:null,volume:Number(q.volume)||0,oi:Number.isFinite(oi)?oi:null,previousOi:Number.isFinite(prevOi)?prevOi:null,oiChange:Number.isFinite(oi)&&Number.isFinite(prevOi)?oi-prevOi:null,oiChangePct:Number.isFinite(oi)&&Number.isFinite(prevOi)&&prevOi>0?(oi/prevOi-1)*100:null,open:Number(ohlc.open)||null,high:Number(ohlc.high)||null,low:Number(ohlc.low)||null,close:Number(ohlc.close)||null,timestamp:q.timestamp||q.last_trade_time||null,source:"Upstox"};
   bySymbol.set(c.symbol,row);
