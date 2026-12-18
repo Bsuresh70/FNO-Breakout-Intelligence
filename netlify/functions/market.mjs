@@ -62,17 +62,22 @@ async function getUpstoxNseInstruments(){
  if(!Array.isArray(data))throw Error("Unexpected Upstox instrument master format");
  upstoxNseMasterCache=data;upstoxNseMasterCachedAt=Date.now();return data;
 }
+function indiaDate(value=new Date()){
+ return new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).format(value);
+}
 function expiryDate(x){
- const n=Number(x.expiry);
- if(Number.isFinite(n)&&n>0)return new Date(n).toISOString().slice(0,10);
- const d=new Date(x.expiry);return Number.isNaN(d.getTime())?"":d.toISOString().slice(0,10);
+ const raw=x.expiry;
+ if(typeof raw==="string"&&/^\\d{4}-\\d{2}-\\d{2}$/.test(raw))return raw;
+ const n=Number(raw);
+ const d=Number.isFinite(n)&&n>0?new Date(n):new Date(raw);
+ return Number.isNaN(d.getTime())?"":indiaDate(d);
 }
 async function getStockFutures(symbols){
  const token=process.env.UPSTOX_ACCESS_TOKEN;
  if(!token)return {available:false,source:"Upstox",reason:"UPSTOX_ACCESS_TOKEN not configured in Netlify environment"};
  const wanted=new Set((symbols||[]).map(x=>String(x).toUpperCase()).filter(x=>/^[A-Z0-9&-]{1,25}$/.test(x)));
  if(!wanted.size)return {available:true,source:"Upstox",asOf:new Date().toISOString(),count:0,contracts:[]};
- const master=await getUpstoxNseInstruments(),today=new Date().toISOString().slice(0,10);
+ const master=await getUpstoxNseInstruments(),today=indiaDate();
  const chosen=new Map();
  for(const x of master){
   if(x.segment!=="NSE_FO"||x.instrument_type!=="FUT"||x.underlying_type!=="EQUITY")continue;
