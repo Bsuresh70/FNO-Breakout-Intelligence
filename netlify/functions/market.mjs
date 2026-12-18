@@ -45,11 +45,69 @@ async function getGiftNifty(){
  return {available:true,ltp,previousClose:prev,change:ltp-prev,changePct:(ltp/prev-1)*100,timestamp:q.last_trade_time||q.timestamp||null,source:"Upstox",latency:"Provider-reported global-index feed latency may be about 120 seconds"};
 }
 
+
+async function getUpstoxNseInstruments(){
+ const url="https://assets.upstox.com/market-quote/instruments/exchange/NSE.json.gz";
+ const r=await fetch(url,{headers:{Accept:"application/gzip, application/json"}});
+ if(!r.ok)throw Error("Upstox NSE instrument master HTTP "+r.status);
+ let bytes=await r.arrayBuffer(),text;
+ try{
+  const ds=new DecompressionStream("gzip");
+  const stream=new Blob([bytes]).stream().pipeThrough(ds);
+  text=await new Response(stream).text();
+ }catch(e){throw Error("Unable to decompress Upstox instrument master: "+e.message)}
+ const data=JSON.parse(text);
+ if(!Array.isArray(data))throw Error("Unexpected Upstox instrument master format");
+ return data;
+}
+function expiryDate(x){
+ const n=Number(x.expiry);
+ if(Number.isFinite(n)&&n>0)return new Date(n).toISOString().slice(0,10);
+ const d=new Date(x.expiry);return Number.isNaN(d.getTime())?"":d.toISOString().slice(0,10);
+}
+async function getStockFutures(symbols){
+ const token=process.env.UPSTOX_ACCESS_TOKEN;
+ if(!token)return {available:false,source:"Upstox",reason:"UPSTOX_ACCESS_TOKEN not configured in Netlify environment"};
+ const wanted=new Set((symbols||[]).map(x=>String(x).toUpperCase()).filter(x=>/^[A-Z0-9&-]{1,25}$/.test(x)));
+ if(!wanted.size)return {available:true,source:"Upstox",asOf:new Date().toISOString(),count:0,contracts:[]};
+ const master=await getUpstoxNseInstruments(),today=new Date().toISOString().slice(0,10);
+ const chosen=new Map();
+ for(const x of master){
+  if(x.segment!=="NSE_FO"||x.instrument_type!=="FUT"||x.underlying_type!=="EQUITY")continue;
+  const sym=String(x.underlying_symbol||"").toUpperCase(),exp=expiryDate(x);
+  if(!wanted.has(sym)||!exp||exp<today||!x.instrument_key)continue;
+  const old=chosen.get(sym);
+  if(!old||exp<old.expiry)chosen.set(sym,{symbol:sym,expiry:exp,instrumentKey:x.instrument_key,lotSize:Number(x.lot_size)||null,tradingSymbol:x.trading_symbol||sym+" FUT"});
+ }
+ const contracts=[...chosen.values()];
+ if(!contracts.length)return {available:true,source:"Upstox",asOf:new Date().toISOString(),count:0,contracts:[],message:"No active stock-futures contracts found for requested symbols"};
+ const quotes=[];
+ for(let i=0;i<contracts.length;i+=500){
+  const batch=contracts.slice(i,i+500),keys=batch.map(x=>x.instrumentKey).join(",");
+  const url="https://api.upstox.com/v3/market-quote/quotes?instrument_key="+encodeURIComponent(keys);
+  const r=await fetch(url,{headers:{Authorization:"Bearer "+token,Accept:"application/json"}});
+  if(!r.ok)throw Error("Upstox futures quote HTTP "+r.status+": "+(await r.text()).slice(0,250));
+  const j=await r.json();quotes.push(...Object.values(j.data||{}));
+ }
+ const byKey=new Map(quotes.map(q=>[q.instrument_token,q]));
+ const bySymbol=new Map();
+ for(const c of contracts){
+  const q=byKey.get(c.instrumentKey)||quotes.find(x=>x.instrument_token===c.instrumentKey||x.symbol===c.tradingSymbol);
+  if(!q)continue;
+  const ltp=Number(q.last_price),oi=Number(q.oi),prevOi=Number(q.previous_oi);
+  const ohlc=q.ohlc||{};
+  const row={symbol:c.symbol,tradingSymbol:c.tradingSymbol,expiry:c.expiry,instrumentKey:c.instrumentKey,lotSize:c.lotSize,ltp:Number.isFinite(ltp)?ltp:null,volume:Number(q.volume)||0,oi:Number.isFinite(oi)?oi:null,previousOi:Number.isFinite(prevOi)?prevOi:null,oiChange:Number.isFinite(oi)&&Number.isFinite(prevOi)?oi-prevOi:null,oiChangePct:Number.isFinite(oi)&&Number.isFinite(prevOi)&&prevOi>0?(oi/prevOi-1)*100:null,open:Number(ohlc.open)||null,high:Number(ohlc.high)||null,low:Number(ohlc.low)||null,close:Number(ohlc.close)||null,timestamp:q.timestamp||q.last_trade_time||null,source:"Upstox"};
+  bySymbol.set(c.symbol,row);
+ }
+ return {available:true,source:"Upstox",asOf:new Date().toISOString(),count:bySymbol.size,contracts:[...bySymbol.values()]};
+}
+
 export const handler = async (event) => {
   const q = event.queryStringParameters || {};
   try {
     if (q.type === "universe") return reply(200, await getUniverse());
     if (q.type === "gift") return reply(200, await getGiftNifty());
+    if (q.type === "futures") { const symbols=(q.symbols||"").split(",").map(x=>x.trim()).filter(Boolean); if(symbols.length>500) return reply(400,{error:"Maximum 500 symbols per request"}); return reply(200,await getStockFutures(symbols)); }
     if (q.type === "history") {
       if (!q.from || !q.to) return reply(400, {error:"from and to dates are required"});
       return reply(200, {rows: await getHistory((q.symbol || "").toUpperCase(), q.from, q.to)});
