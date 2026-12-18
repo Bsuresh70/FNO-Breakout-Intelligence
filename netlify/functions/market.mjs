@@ -46,7 +46,9 @@ async function getGiftNifty(){
 }
 
 
+let upstoxNseMasterCache=null,upstoxNseMasterCachedAt=0;
 async function getUpstoxNseInstruments(){
+ if(upstoxNseMasterCache&&Date.now()-upstoxNseMasterCachedAt<6*60*60*1000)return upstoxNseMasterCache;
  const url="https://assets.upstox.com/market-quote/instruments/exchange/NSE.json.gz";
  const r=await fetch(url,{headers:{Accept:"application/gzip, application/json"}});
  if(!r.ok)throw Error("Upstox NSE instrument master HTTP "+r.status);
@@ -58,7 +60,7 @@ async function getUpstoxNseInstruments(){
  }catch(e){throw Error("Unable to decompress Upstox instrument master: "+e.message)}
  const data=JSON.parse(text);
  if(!Array.isArray(data))throw Error("Unexpected Upstox instrument master format");
- return data;
+ upstoxNseMasterCache=data;upstoxNseMasterCachedAt=Date.now();return data;
 }
 function expiryDate(x){
  const n=Number(x.expiry);
